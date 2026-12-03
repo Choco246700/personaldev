@@ -1,0 +1,14 @@
+{
+  "name": "lifepilot",
+  "private": true,
+  "packageManager": "pnpm@12.16.1",
+  "scripts": {
+    "dev": "pnpm --filter @lifepilot/web dev",
+    "build": "pnpm --filter @lifepilot/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @lifepilot/db generate",
+    "db:migrate": "pnpm --filter @lifepilot/db migrate",
+    "db:studio": "pnpm --filter @lifepilot/db studio"
+  }
+}

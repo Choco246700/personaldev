@@ -1,0 +1,220 @@
+"use client";
+
+import { parseCapture } from "@lifepilot/core/capture";
+import { formatDistanceToNowStrict } from "date-fns";
+import { Archive, ArchiveRestore, ArrowLeft, CheckSquare, NotebookPen, Pin, PinOff, Plus, Search, Trash2 } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useUI } from "@/components/shell/ui-context";
+import { Button, IconButton } from "@/components/ui/button";
+import { Empty } from "@/components/ui/misc";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { useMounted } from "@/lib/use-mounted";
+import { useDeleteNote, useNotes, usePreferences, useSaveNote } from "@/lib/queries";
+import type { NoteDTO } from "@/lib/types";
+
+const firstLine = (n: NoteDTO) => n.title || n.body.split("\n").find((l) => l.trim())?.slice(0, 80) || "Empty note";
+
+export function NotesView() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const mounted = useMounted();
+  const [q, setQ] = useState("");
+  const [archived, setArchived] = useState(false);
+  const { data: notes, isLoading } = useNotes(q, archived);
+  const save = useSaveNote();
+  const selectedId = params.get("id");
+  const selected = notes?.find((n) => n.id === selectedId) ?? null;
+
+  const select = (id: string | null) => router.replace((id ? `${pathname}?id=${id}` : pathname) as "/notes");
+
+  const create = () =>
+    save.mutate({ body: { title: "", body: "" } }, { onSuccess: (n) => select(n.id) });
+
+  return (
+    <div className="veil flex h-[calc(100dvh-110px)] min-h-[520px] overflow-hidden">
+      <aside className={cn("flex w-full flex-col border-line md:w-[320px] md:border-r", selectedId && "max-md:hidden")}>
+        <div className="flex items-center justify-between px-5 pt-6 pb-3">
+          <h1 className="font-display text-[2rem] leading-none tracking-[-0.02em]">{archived ? "Archive" : "Notes"}</h1>
+          <IconButton label="New note" variant="primary" size="sm" className="!rounded-full" onClick={create} loading={save.isPending}>
+            <Plus className="size-4" />
+          </IconButton>
+        </div>
+        <div className="px-4">
+          <label className="well flex h-10 items-center gap-2 px-3">
+            <Search className="size-4 text-fg-faint" />
+            <span className="sr-only">Search notes</span>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes" className="flex-1 bg-transparent text-sm outline-none placeholder:text-fg-faint" />
+          </label>
+        </div>
+        <ul className="scrollbar-quiet mt-3 flex-1 overflow-y-auto px-2 pb-3">
+          {isLoading ? (
+            [0, 1, 2].map((i) => <li key={i} className="mx-2 mb-2 h-16 animate-pulse rounded-[12px] bg-well" />)
+          ) : notes?.length ? (
+            notes.map((n) => (
+              <li key={n.id}>
+                <button
+                  type="button"
+                  onClick={() => select(n.id)}
+                  aria-current={n.id === selectedId ? "true" : undefined}
+                  className={cn("w-full rounded-[14px] px-3 py-3 text-left transition-colors", n.id === selectedId ? "bg-pane shadow-[inset_0_0_0_1px_var(--line)]" : "hover:bg-well")}
+                >
+                  <span className="flex items-center gap-1.5">
+                    {n.pinned ? <Pin className="size-3 shrink-0 text-sun-deep" fill="currentColor" /> : null}
+                    <span className="truncate text-[15px] font-medium">{firstLine(n)}</span>
+                  </span>
+                  <span className="mt-0.5 line-clamp-2 text-[13px] text-fg-muted">{n.title ? n.body : n.body.split("\n").slice(1).join(" ")}</span>
+                  <span className="mt-1 block text-xs text-fg-faint">{mounted ? formatDistanceToNowStrict(new Date(n.updatedAt), { addSuffix: true }) : " "}</span>
+                </button>
+              </li>
+            ))
+          ) : (
+            <li className="px-3 py-8 text-center text-sm text-fg-muted">
+              {q ? `No notes match “${q}”.` : archived ? "Nothing archived." : "Capture a thought with “idea: …”, or start a note here."}
+            </li>
+          )}
+        </ul>
+        <button type="button" onClick={() => { setArchived((a) => !a); select(null); }} className="flex items-center gap-2 border-t border-line px-5 py-3 text-[13px] text-fg-muted hover:text-fg">
+          {archived ? <ArrowLeft className="size-4" /> : <Archive className="size-4" />}
+          {archived ? "Back to notes" : "Archive"}
+        </button>
+      </aside>
+
+      <section className={cn("min-w-0 flex-1", !selectedId && "max-md:hidden")}>
+        {selected ? (
+          <NoteEditor key={selected.id} note={selected} onBack={() => select(null)} onGone={() => select(null)} />
+        ) : (
+          <div className="grid h-full place-items-center">
+            <Empty title="Pick a note, or start a new one" icon={<NotebookPen />}>
+              Notes are searchable from anywhere with <kbd className="font-sans">⌘K</kbd>.
+              <div className="mt-4">
+                <Button variant="primary" size="sm" onClick={create}>
+                  <Plus className="size-3.5" />
+                  New note
+                </Button>
+              </div>
+            </Empty>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function NoteEditor({ note, onBack, onGone }: { note: NoteDTO; onBack: () => void; onGone: () => void }) {
+  const save = useSaveNote();
+  const del = useDeleteNote();
+  const { openTask } = useUI();
+  const { data: prefs } = usePreferences();
+  const [title, setTitle] = useState(note.title);
+  const [body, setBody] = useState(note.body);
+  const [status, setStatus] = useState<"saved" | "saving" | "idle">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const latest = useRef({ title, body });
+  latest.current = { title, body };
+
+  const flush = () => {
+    clearTimeout(timer.current);
+    const { title: t, body: b } = latest.current;
+    if (t === note.title && b === note.body) return;
+    setStatus("saving");
+    save.mutate({ id: note.id, body: { title: t, body: b } }, { onSuccess: () => setStatus("saved") });
+  };
+  const schedule = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 700);
+  };
+  // Save on leave.
+  useEffect(() => () => flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function makeTask() {
+    const source = (title || body.split("\n").find((l) => l.trim()) || "").trim();
+    if (!source) return toast.error("Write something first.");
+    const r = parseCapture(source, { dateOrder: prefs?.dateOrder, weekStartsOn: prefs?.weekStartsOn });
+    const when = r.ambiguities.length ? null : r.when;
+    const { task } = await api<{ task: { id: string } }>("/tasks", {
+      body: {
+        title: r.title || source,
+        notes: body || null,
+        dueAt: when?.start.toISOString() ?? null,
+        dueHasTime: when?.hasTime ?? false,
+        tags: [...new Set([...r.tags, ...note.tags])],
+        priority: r.priority,
+      },
+    });
+    save.mutate({ id: note.id, body: { taskId: task.id } });
+    toast.success("Task created from this note", {
+      description: r.ambiguities.length ? "The date was unclear, so it has none. Set it in the task." : r.title,
+      action: { label: "Open", onClick: () => openTask(task.id) },
+    });
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-1 border-b border-line px-3 py-2.5 sm:px-5">
+        <IconButton label="Back to notes" size="sm" className="md:hidden" onClick={onBack}>
+          <ArrowLeft className="size-4" />
+        </IconButton>
+        <span className="text-xs text-fg-faint" aria-live="polite">
+          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : ""}
+        </span>
+        <div className="ml-auto flex items-center gap-1">
+          {note.taskId ? (
+            <Button size="sm" variant="ghost" onClick={() => openTask(note.taskId!)}>
+              <CheckSquare className="size-3.5" />
+              Linked task
+            </Button>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={makeTask}>
+              <CheckSquare className="size-3.5" />
+              Make it a task
+            </Button>
+          )}
+          <IconButton size="sm" label={note.pinned ? "Unpin" : "Pin to top"} onClick={() => save.mutate({ id: note.id, body: { pinned: !note.pinned } })}>
+            {note.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+          </IconButton>
+          <IconButton
+            size="sm"
+            label={note.archived ? "Restore" : "Archive"}
+            onClick={() => save.mutate({ id: note.id, body: { archived: !note.archived } }, { onSuccess: () => { toast.success(note.archived ? "Note restored" : "Note archived"); onGone(); } })}
+          >
+            {note.archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+          </IconButton>
+          <IconButton
+            size="sm"
+            label="Delete note"
+            onClick={() => {
+              if (window.confirm("Delete this note? This can't be undone.")) del.mutate(note.id, { onSuccess: onGone });
+            }}
+          >
+            <Trash2 className="size-4" />
+          </IconButton>
+        </div>
+      </div>
+      <div className="scrollbar-quiet flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[68ch] px-6 pt-8 pb-24 sm:px-10">
+          <input
+            aria-label="Title"
+            value={title}
+            onChange={(e) => { setTitle(e.target.value); schedule(); }}
+            onBlur={flush}
+            placeholder="Title"
+            className="w-full bg-transparent font-display text-[2.1rem] leading-tight tracking-[-0.02em] outline-none placeholder:text-fg-faint"
+          />
+          <textarea
+            aria-label="Note"
+            value={body}
+            autoFocus={!note.body && !note.title}
+            onChange={(e) => { setBody(e.target.value); schedule(); }}
+            onBlur={flush}
+            placeholder="Start writing…"
+            className="field-sizing-content mt-4 min-h-[50vh] w-full resize-none bg-transparent font-display text-[19px] leading-[1.65] outline-none placeholder:text-fg-faint"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

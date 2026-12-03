@@ -1,0 +1,296 @@
+import { relations, sql, type SQL } from "drizzle-orm";
+import {
+  boolean,
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  real,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+
+const ts = (name?: string) =>
+  name ? timestamp(name, { withTimezone: true, mode: "date" }) : timestamp({ withTimezone: true, mode: "date" });
+
+const timestamps = {
+  createdAt: ts().notNull().defaultNow(),
+  updatedAt: ts()
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+};
+
+// ════════════════════════════════════════════════════════════════════════
+// Auth (Better Auth core + passkey plugin)
+// ════════════════════════════════════════════════════════════════════════
+
+export const user = pgTable("user", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  email: text().notNull().unique(),
+  emailVerified: boolean().notNull().default(false),
+  image: text(),
+  ...timestamps,
+});
+
+export const session = pgTable(
+  "session",
+  {
+    id: text().primaryKey(),
+    expiresAt: ts().notNull(),
+    token: text().notNull().unique(),
+    ipAddress: text(),
+    userAgent: text(),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId)],
+);
+
+export const account = pgTable(
+  "account",
+  {
+    id: text().primaryKey(),
+    accountId: text().notNull(),
+    providerId: text().notNull(),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    accessToken: text(),
+    refreshToken: text(),
+    idToken: text(),
+    accessTokenExpiresAt: ts(),
+    refreshTokenExpiresAt: ts(),
+    scope: text(),
+    password: text(),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId)],
+);
+
+export const verification = pgTable(
+  "verification",
+  {
+    id: text().primaryKey(),
+    identifier: text().notNull(),
+    value: text().notNull(),
+    expiresAt: ts().notNull(),
+    ...timestamps,
+  },
+  (t) => [index().on(t.identifier)],
+);
+
+export const passkey = pgTable(
+  "passkey",
+  {
+    id: text().primaryKey(),
+    name: text(),
+    publicKey: text().notNull(),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    credentialID: text("credential_id").notNull(),
+    counter: integer().notNull(),
+    deviceType: text().notNull(),
+    backedUp: boolean().notNull(),
+    transports: text(),
+    aaguid: text(),
+    createdAt: ts().defaultNow(),
+  },
+  (t) => [index().on(t.userId), index().on(t.credentialID)],
+);
+
+// ════════════════════════════════════════════════════════════════════════
+// Life management
+// ════════════════════════════════════════════════════════════════════════
+
+const owner = () =>
+  text()
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" });
+
+export const taskStatus = pgEnum("task_status", [
+  "inbox",
+  "next",
+  "scheduled",
+  "in_progress",
+  "waiting",
+  "completed",
+  "archived",
+]);
+
+export const areas = pgTable(
+  "areas",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    name: text().notNull(),
+    color: text().notNull().default("#3D6BFF"),
+    sortOrder: integer().notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId)],
+);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    title: text().notNull(),
+    notes: text(),
+    status: taskStatus().notNull().default("inbox"),
+    priority: smallint().notNull().default(0),
+    dueAt: ts(),
+    dueHasTime: boolean().notNull().default(false),
+    startAt: ts(),
+    estimateMinutes: integer(),
+    areaId: uuid().references(() => areas.id, { onDelete: "set null" }),
+    parentId: uuid().references((): any => tasks.id, { onDelete: "cascade" }),
+    tags: text().array().notNull().default(sql`'{}'::text[]`),
+    recurrence: text(),
+    postponeCount: integer().notNull().default(0),
+    sortOrder: real().notNull().default(0),
+    completedAt: ts(),
+    search: tsvector().generatedAlwaysAs(
+      (): SQL =>
+        sql`setweight(to_tsvector('simple', coalesce(${tasks.title}, '')), 'A') || setweight(to_tsvector('simple', coalesce(${tasks.notes}, '')), 'B')`,
+    ),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.userId, t.status),
+    index().on(t.userId, t.dueAt),
+    index().on(t.parentId),
+    index("tasks_search_idx").using("gin", t.search),
+  ],
+);
+
+export const eventKind = pgEnum("event_kind", ["event", "focus"]);
+
+export const events = pgTable(
+  "events",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    title: text().notNull(),
+    description: text(),
+    location: text(),
+    startsAt: ts().notNull(),
+    endsAt: ts().notNull(),
+    allDay: boolean().notNull().default(false),
+    kind: eventKind().notNull().default("event"),
+    taskId: uuid().references(() => tasks.id, { onDelete: "set null" }),
+    areaId: uuid().references(() => areas.id, { onDelete: "set null" }),
+    participants: text().array().notNull().default(sql`'{}'::text[]`),
+    prepNotes: text(),
+    recurrence: text(),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId, t.startsAt), index().on(t.taskId)],
+);
+
+export const reminderStatus = pgEnum("reminder_status", ["pending", "fired", "dismissed", "done"]);
+export const reminderCategory = pgEnum("reminder_category", [
+  "general",
+  "appointment",
+  "deadline",
+  "bill",
+  "renewal",
+  "birthday",
+  "goal",
+]);
+
+export const reminders = pgTable(
+  "reminders",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    title: text().notNull(),
+    notes: text(),
+    remindAt: ts().notNull(),
+    category: reminderCategory().notNull().default("general"),
+    status: reminderStatus().notNull().default("pending"),
+    recurrence: text(),
+    /** For event-relative reminders: minutes before the event starts. */
+    offsetMinutes: integer(),
+    taskId: uuid().references(() => tasks.id, { onDelete: "cascade" }),
+    eventId: uuid().references(() => events.id, { onDelete: "cascade" }),
+    firedAt: ts(),
+    snoozeCount: integer().notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId, t.status, t.remindAt), index().on(t.taskId), index().on(t.eventId)],
+);
+
+export const notes = pgTable(
+  "notes",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    title: text().notNull().default(""),
+    body: text().notNull().default(""),
+    pinned: boolean().notNull().default(false),
+    archived: boolean().notNull().default(false),
+    tags: text().array().notNull().default(sql`'{}'::text[]`),
+    taskId: uuid().references(() => tasks.id, { onDelete: "set null" }),
+    search: tsvector().generatedAlwaysAs(
+      (): SQL =>
+        sql`setweight(to_tsvector('simple', coalesce(${notes.title}, '')), 'A') || setweight(to_tsvector('simple', coalesce(${notes.body}, '')), 'B')`,
+    ),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId, t.archived, t.pinned), index("notes_search_idx").using("gin", t.search)],
+);
+
+export const preferences = pgTable("preferences", {
+  userId: text()
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  data: jsonb().notNull().default({}),
+  onboardedAt: ts(),
+  ...timestamps,
+});
+
+/** Append-only record of sensitive operations (exports, deletions, session revocations). */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: text().references(() => user.id, { onDelete: "set null" }),
+    action: text().notNull(),
+    detail: jsonb(),
+    ipAddress: text(),
+    userAgent: text(),
+    createdAt: ts().notNull().defaultNow(),
+  },
+  (t) => [index().on(t.userId, t.createdAt)],
+);
+
+// ── Relations ────────────────────────────────────────────────────────────
+export const tasksRelations = relations(tasks, ({ one, many }) => ({
+  area: one(areas, { fields: [tasks.areaId], references: [areas.id] }),
+  parent: one(tasks, { fields: [tasks.parentId], references: [tasks.id], relationName: "subtasks" }),
+  subtasks: many(tasks, { relationName: "subtasks" }),
+}));
+
+export const eventsRelations = relations(events, ({ one }) => ({
+  task: one(tasks, { fields: [events.taskId], references: [tasks.id] }),
+  area: one(areas, { fields: [events.areaId], references: [areas.id] }),
+}));
+
+export type Task = typeof tasks.$inferSelect;
+export type Event = typeof events.$inferSelect;
+export type Reminder = typeof reminders.$inferSelect;
+export type Note = typeof notes.$inferSelect;
+export type Area = typeof areas.$inferSelect;
+export type User = typeof user.$inferSelect;

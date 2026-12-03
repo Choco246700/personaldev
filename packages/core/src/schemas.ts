@@ -1,0 +1,235 @@
+import { z } from "zod";
+
+/**
+ * Domain schemas shared by the web app, the API and (later) the mobile app.
+ * Dates travel as ISO-8601 strings over the wire.
+ */
+
+export const TASK_STATUSES = [
+  "inbox",
+  "next",
+  "scheduled",
+  "in_progress",
+  "waiting",
+  "completed",
+  "archived",
+] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
+  inbox: "Inbox",
+  next: "Next",
+  scheduled: "Scheduled",
+  in_progress: "In progress",
+  waiting: "Waiting",
+  completed: "Completed",
+  archived: "Archived",
+};
+
+/** Saved views over tasks. Unlike statuses, a task can appear in several. */
+export const TASK_VIEWS = ["today", "upcoming", "inbox", "all", "someday", "overdue", "completed"] as const;
+export type TaskView = (typeof TASK_VIEWS)[number];
+export const TASK_VIEW_LABEL: Record<TaskView, string> = {
+  today: "Today",
+  upcoming: "Upcoming",
+  inbox: "Inbox",
+  all: "All tasks",
+  someday: "Someday",
+  overdue: "Overdue",
+  completed: "Completed",
+};
+
+/** 0 = none, 1 = low, 2 = medium, 3 = high */
+export const PRIORITIES = [0, 1, 2, 3] as const;
+export type Priority = (typeof PRIORITIES)[number];
+export const PRIORITY_LABEL: Record<Priority, string> = {
+  0: "No priority",
+  1: "Low",
+  2: "Medium",
+  3: "High",
+};
+
+const isoDate = z.iso.datetime({ offset: true });
+const optionalIso = isoDate.nullish();
+const rrule = z
+  .string()
+  .max(200)
+  .regex(/^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Z0-9,+-]+)*$/, "Invalid recurrence rule")
+  .nullish();
+const tags = z.array(z.string().trim().min(1).max(40)).max(20);
+
+// ── Areas (life categories) ─────────────────────────────────────────────
+export const areaInput = z.object({
+  name: z.string().trim().min(1).max(60),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#3D6BFF"),
+});
+export type AreaInput = z.infer<typeof areaInput>;
+
+// ── Tasks ───────────────────────────────────────────────────────────────
+export const taskInput = z.object({
+  title: z.string().trim().min(1, "Give the task a title").max(300),
+  notes: z.string().max(20_000).nullish(),
+  status: z.enum(TASK_STATUSES).default("inbox"),
+  priority: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).default(0),
+  dueAt: optionalIso,
+  dueHasTime: z.boolean().default(false),
+  startAt: optionalIso,
+  estimateMinutes: z.number().int().min(5).max(24 * 60).nullish(),
+  areaId: z.uuid().nullish(),
+  parentId: z.uuid().nullish(),
+  tags: tags.default([]),
+  recurrence: rrule,
+});
+export type TaskInput = z.input<typeof taskInput>;
+
+export const taskPatch = taskInput.partial().extend({
+  /** Set when the user pushes a task to a later date: increments postpone count. */
+  postponed: z.boolean().optional(),
+});
+export type TaskPatch = z.input<typeof taskPatch>;
+
+export const taskQuery = z.object({
+  view: z.enum(TASK_VIEWS).default("all"),
+  status: z.enum(TASK_STATUSES).optional(),
+  areaId: z.uuid().optional(),
+  priority: z.coerce.number().int().min(0).max(3).optional(),
+  tag: z.string().optional(),
+  q: z.string().max(200).optional(),
+  /** Client's UTC offset-aware "now"; used for today/overdue boundaries. */
+  tz: z.string().max(64).optional(),
+});
+export type TaskQuery = z.infer<typeof taskQuery>;
+
+// ── Events ──────────────────────────────────────────────────────────────
+export const EVENT_KINDS = ["event", "focus"] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+const eventBase = z.object({
+    title: z.string().trim().min(1, "Give the event a title").max(300),
+    description: z.string().max(20_000).nullish(),
+    location: z.string().max(300).nullish(),
+    startsAt: isoDate,
+    endsAt: isoDate,
+    allDay: z.boolean().default(false),
+    kind: z.enum(EVENT_KINDS).default("event"),
+    taskId: z.uuid().nullish(),
+    areaId: z.uuid().nullish(),
+    participants: z.array(z.string().trim().min(1).max(120)).max(50).default([]),
+    prepNotes: z.string().max(5_000).nullish(),
+    recurrence: rrule,
+    /** Minutes before start to remind; creates an event-relative reminder. */
+    remindMinutesBefore: z.number().int().min(0).max(60 * 24 * 14).nullish(),
+});
+export const eventInput = eventBase.refine((e) => new Date(e.endsAt) >= new Date(e.startsAt), {
+    message: "The event has to end after it starts",
+    path: ["endsAt"],
+  });
+export type EventInput = z.input<typeof eventInput>;
+export const eventPatch = eventBase.partial();
+export type EventPatch = z.input<typeof eventPatch>;
+
+export const rangeQuery = z.object({
+  from: isoDate,
+  to: isoDate,
+});
+
+// ── Reminders ───────────────────────────────────────────────────────────
+export const REMINDER_STATUSES = ["pending", "fired", "dismissed", "done"] as const;
+export type ReminderStatus = (typeof REMINDER_STATUSES)[number];
+
+export const REMINDER_CATEGORIES = [
+  "general",
+  "appointment",
+  "deadline",
+  "bill",
+  "renewal",
+  "birthday",
+  "goal",
+] as const;
+export type ReminderCategory = (typeof REMINDER_CATEGORIES)[number];
+
+export const reminderInput = z.object({
+  title: z.string().trim().min(1, "Say what to remind you about").max(300),
+  notes: z.string().max(5_000).nullish(),
+  remindAt: isoDate,
+  category: z.enum(REMINDER_CATEGORIES).default("general"),
+  recurrence: rrule,
+  taskId: z.uuid().nullish(),
+  eventId: z.uuid().nullish(),
+});
+export type ReminderInput = z.input<typeof reminderInput>;
+
+export const reminderAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("snooze"), minutes: z.number().int().min(1).max(60 * 24 * 7) }),
+  z.object({ action: z.literal("reschedule"), remindAt: isoDate }),
+  z.object({ action: z.literal("dismiss") }),
+  z.object({ action: z.literal("done") }),
+]);
+export type ReminderAction = z.infer<typeof reminderAction>;
+
+// ── Notes ───────────────────────────────────────────────────────────────
+export const noteInput = z.object({
+  title: z.string().trim().max(300).default(""),
+  body: z.string().max(100_000).default(""),
+  pinned: z.boolean().default(false),
+  archived: z.boolean().default(false),
+  tags: tags.default([]),
+  taskId: z.uuid().nullish(),
+});
+export type NoteInput = z.input<typeof noteInput>;
+export const notePatch = noteInput.partial();
+
+// ── Preferences ─────────────────────────────────────────────────────────
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
+
+export const SKY_MODES = ["live", "day", "night"] as const;
+export type SkyMode = (typeof SKY_MODES)[number];
+
+export const preferencesInput = z.object({
+  timezone: z.string().max(64),
+  dayStart: hhmm,
+  dayEnd: hhmm,
+  focusBlockMinutes: z.number().int().min(15).max(180),
+  breakMinutes: z.number().int().min(0).max(60),
+  /** Fraction of free time the planner may fill (0.5–0.9). The rest stays open. */
+  planLoad: z.number().min(0.5).max(0.9),
+  dateOrder: z.enum(["DMY", "MDY"]),
+  skyMode: z.enum(SKY_MODES),
+  quietStart: hhmm.nullish(),
+  quietEnd: hhmm.nullish(),
+  browserNotifications: z.boolean(),
+  weekStartsOn: z.union([z.literal(0), z.literal(1)]),
+});
+export type Preferences = z.infer<typeof preferencesInput>;
+export const preferencesPatch = preferencesInput.partial();
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  timezone: "Africa/Accra",
+  dayStart: "07:00",
+  dayEnd: "22:00",
+  focusBlockMinutes: 90,
+  breakMinutes: 10,
+  planLoad: 0.75,
+  dateOrder: "DMY",
+  skyMode: "live",
+  quietStart: "22:30",
+  quietEnd: "06:30",
+  browserNotifications: false,
+  weekStartsOn: 1,
+};
+
+// ── Plan acceptance ─────────────────────────────────────────────────────
+export const planAccept = z.object({
+  blocks: z
+    .array(
+      z.object({
+        taskId: z.uuid(),
+        title: z.string().min(1).max(300),
+        startsAt: isoDate,
+        endsAt: isoDate,
+      }),
+    )
+    .min(1)
+    .max(40),
+});
+export type PlanAccept = z.infer<typeof planAccept>;

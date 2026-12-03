@@ -1,0 +1,241 @@
+@import "tailwindcss";
+
+/* ────────────────────────────────────────────────────────────────────────
+   LifePilot · Living Sky design system
+   The page sits under a sky that follows the clock. Foreground surfaces are
+   frosted veils that borrow the sky's light. Sunline (warm) is reserved for
+   "now" and nothing else.
+   ──────────────────────────────────────────────────────────────────────── */
+
+@custom-variant night (&:where([data-sky="night"], [data-sky="night"] *));
+
+/* Animatable sky: registering the custom properties lets mode changes and
+   scrubbing crossfade the whole atmosphere instead of snapping. */
+@property --sky-zenith { syntax: "<color>"; inherits: true; initial-value: #3f7deb; }
+@property --sky-mid { syntax: "<color>"; inherits: true; initial-value: #86b6f6; }
+@property --sky-horizon { syntax: "<color>"; inherits: true; initial-value: #d6e8ff; }
+@property --sky-glow { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --sky-stars { syntax: "<number>"; inherits: true; initial-value: 0; }
+
+@theme {
+  --font-display: var(--font-newsreader), "Iowan Old Style", Georgia, serif;
+  --font-sans: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
+
+  --color-zenith: #0e1a3a;
+  --color-flight: #3d6bff;
+  --color-flight-soft: #6f8fff;
+  --color-aurora: #7b5cff;
+  --color-cloud: #f4f7fd;
+  --color-ink: #121833;
+  --color-sun: #ffb36b;
+  --color-sun-deep: #f28a3c;
+  --color-ok: #2fa37a;
+  --color-warn: #e0a33b;
+  --color-danger: #e5484d;
+
+  /* Semantic, theme-aware (set below per sky). */
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-faint: var(--fg-faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-veil: var(--veil);
+  --color-pane: var(--pane);
+  --color-well: var(--well);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+
+  --radius-veil: 30px;
+  --radius-pane: 18px;
+  --radius-ctl: 12px;
+
+  --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-lift: cubic-bezier(0.34, 1.32, 0.64, 1);
+
+  --text-display-xl: clamp(3.25rem, 2rem + 5.2vw, 7rem);
+  --text-display-xl--line-height: 0.95;
+  --text-display-xl--letter-spacing: -0.035em;
+  --text-display-lg: clamp(2.5rem, 1.8rem + 2.8vw, 4.25rem);
+  --text-display-lg--line-height: 1;
+  --text-display-lg--letter-spacing: -0.03em;
+  --text-display: clamp(1.9rem, 1.5rem + 1.4vw, 2.75rem);
+  --text-display--line-height: 1.06;
+  --text-display--letter-spacing: -0.022em;
+}
+
+:root {
+  --sky-zenith: #3f7deb;
+  --sky-mid: #86b6f6;
+  --sky-horizon: #d6e8ff;
+  --sky-glow: #ffffff;
+  --sky-stars: 0;
+  --body-x: 50%;
+  --body-y: 30%;
+
+  --fg: #121833;
+  --fg-inverse: #ffffff;
+  --fg-muted: rgb(18 24 51 / 0.64);
+  --fg-faint: rgb(18 24 51 / 0.42);
+  --line: rgb(18 24 51 / 0.08);
+  --line-strong: rgb(18 24 51 / 0.16);
+  --veil: rgb(255 255 255 / 0.66);
+  --veil-edge: rgb(255 255 255 / 0.85);
+  --pane: rgb(255 255 255 / 0.78);
+  --well: rgb(18 24 51 / 0.045);
+  --accent: #3d6bff;
+  --accent-fg: #ffffff;
+  --veil-shadow: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 30px 80px -30px rgb(28 44 110 / 0.35),
+    0 8px 24px -12px rgb(28 44 110 / 0.18);
+
+  color-scheme: light;
+  transition:
+    --sky-zenith 1.6s var(--ease-glide),
+    --sky-mid 1.6s var(--ease-glide),
+    --sky-horizon 1.6s var(--ease-glide),
+    --sky-glow 1.6s var(--ease-glide),
+    --sky-stars 1.6s var(--ease-glide);
+}
+
+:root[data-scrubbing] {
+  transition: none;
+}
+
+[data-sky="night"] {
+  --fg: #eef1ff;
+  --fg-inverse: #0b1230;
+  --fg-muted: rgb(226 232 255 / 0.68);
+  --fg-faint: rgb(226 232 255 / 0.42);
+  --line: rgb(226 232 255 / 0.09);
+  --line-strong: rgb(226 232 255 / 0.18);
+  --veil: rgb(13 20 50 / 0.68);
+  --veil-edge: rgb(180 196 255 / 0.12);
+  --pane: rgb(28 38 84 / 0.62);
+  --well: rgb(226 232 255 / 0.06);
+  --accent: #7f9bff;
+  --accent-fg: #0b1230;
+  --veil-shadow: 0 1px 0 rgb(200 212 255 / 0.08) inset, 0 40px 90px -30px rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01", "cv11";
+  }
+  body {
+    @apply font-sans text-fg;
+    min-height: 100dvh;
+    background: var(--sky-zenith);
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-flight) 30%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ── The sky itself ───────────────────────────────────────────────────── */
+.sky {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(60vmax 45vmax at var(--body-x) var(--body-y), color-mix(in oklab, var(--sky-glow) 55%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--sky-zenith) 0%, var(--sky-mid) 58%, var(--sky-horizon) 100%);
+}
+.sky::after {
+  /* Fine grain keeps large gradients from banding and gives the "air" texture. */
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+.sky-stars {
+  position: absolute;
+  inset: 0;
+  opacity: var(--sky-stars);
+}
+
+/* ── Surfaces ─────────────────────────────────────────────────────────── */
+/* Veil: the large frosted sheet content lives on. */
+.veil {
+  background: var(--veil);
+  backdrop-filter: blur(28px) saturate(1.5);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  border: 1px solid var(--veil-edge);
+  border-radius: var(--radius-veil);
+  box-shadow: var(--veil-shadow);
+}
+/* Pane: a raised element inside a veil. Used sparingly for things that matter. */
+.pane {
+  background: var(--pane);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pane);
+}
+/* Well: a recessed area for inputs and secondary groupings. */
+.well {
+  background: var(--well);
+  border-radius: var(--radius-ctl);
+}
+
+/* Copy that sits directly on the sky (not on a veil) needs stronger tones. */
+.on-sky {
+  --color-fg-muted: color-mix(in oklab, var(--fg) 84%, transparent);
+  --color-fg-faint: color-mix(in oklab, var(--fg) 70%, transparent);
+}
+
+/* ── Utilities ────────────────────────────────────────────────────────── */
+.hairline {
+  height: 1px;
+  background: var(--line);
+}
+.scrollbar-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.text-balance {
+  text-wrap: balance;
+}
+.text-pretty {
+  text-wrap: pretty;
+}
+
+@keyframes draw-path {
+  from { stroke-dashoffset: var(--path-len, 1600); }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pulse-now {
+  0%, 100% { transform: scale(1); opacity: 0.55; }
+  50% { transform: scale(1.9); opacity: 0; }
+}
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

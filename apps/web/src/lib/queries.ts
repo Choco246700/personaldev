@@ -1,0 +1,309 @@
+"use client";
+
+import type { Preferences, TaskInput, TaskPatch, TaskView } from "@lifepilot/core/schemas";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { api, ApiError } from "./api";
+import type {
+  AreaDTO,
+  EventDTO,
+  NoteDTO,
+  OccurrenceDTO,
+  PlanDTO,
+  ReminderDTO,
+  SearchResultDTO,
+  SubtaskDTO,
+  TaskDTO,
+} from "./types";
+
+export const keys = {
+  tasks: ["tasks"] as const,
+  taskList: (view: TaskView, filters: Record<string, string | number | undefined>) => ["tasks", "list", view, filters] as const,
+  task: (id: string) => ["tasks", "one", id] as const,
+  events: ["events"] as const,
+  eventRange: (from: string, to: string) => ["events", from, to] as const,
+  reminders: ["reminders"] as const,
+  notes: ["notes"] as const,
+  areas: ["areas"] as const,
+  preferences: ["preferences"] as const,
+  plan: ["plan"] as const,
+  search: (q: string) => ["search", q] as const,
+};
+
+const onError = (e: unknown) => toast.error(e instanceof ApiError ? e.message : "Something went wrong.");
+
+/** Everything time-based can shift when a task changes. */
+function invalidateTime(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: keys.tasks });
+  qc.invalidateQueries({ queryKey: keys.events });
+  qc.invalidateQueries({ queryKey: keys.reminders });
+  qc.invalidateQueries({ queryKey: keys.plan });
+}
+
+// ── Tasks ────────────────────────────────────────────────────────────────
+export function useTasks(view: TaskView, filters: { areaId?: string; tag?: string; q?: string; priority?: number } = {}) {
+  const params = new URLSearchParams({ view });
+  for (const [k, v] of Object.entries(filters)) if (v !== undefined && v !== "") params.set(k, String(v));
+  return useQuery<TaskDTO[]>({
+    queryKey: keys.taskList(view, filters),
+    queryFn: ({ signal }) => api<{ tasks: TaskDTO[] }>(`/tasks?${params}`, { signal }).then((r) => r.tasks),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useTask(id: string | null) {
+  return useQuery({
+    queryKey: keys.task(id ?? ""),
+    queryFn: () => api<{ task: TaskDTO }>(`/tasks/${id}`).then((r) => r.task),
+    enabled: Boolean(id),
+  });
+}
+
+export function useCreateTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: TaskInput) => api<{ task: TaskDTO }>("/tasks", { body: input }).then((r) => r.task),
+    onSuccess: () => invalidateTime(qc),
+    onError,
+  });
+}
+
+type TaskList = TaskDTO[] | undefined;
+
+export function useUpdateTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: TaskPatch }) =>
+      api<{ task: TaskDTO; next: SubtaskDTO | null }>(`/tasks/${id}`, { method: "PATCH", body: patch }),
+    // Optimistic: reflect status and title edits immediately in every list.
+    onMutate: async ({ id, patch }) => {
+      await qc.cancelQueries({ queryKey: keys.tasks });
+      const snapshot = qc.getQueriesData<TaskList>({ queryKey: ["tasks", "list"] });
+      const apply = <T extends SubtaskDTO>(t: T): T =>
+        t.id === id ? ({ ...t, ...patch, completedAt: patch.status === "completed" ? new Date().toISOString() : t.completedAt } as T) : t;
+      for (const [key, list] of snapshot) {
+        if (!list) continue;
+        qc.setQueryData<TaskList>(
+          key,
+          list.map((t) => ({ ...apply(t), subtasks: t.subtasks.map(apply) })),
+        );
+      }
+      return { snapshot };
+    },
+    onError: (e, _v, ctx) => {
+      for (const [key, list] of ctx?.snapshot ?? []) qc.setQueryData(key, list);
+      onError(e);
+    },
+    onSuccess: (res) => {
+      if (res.next) toast.success(`Next one scheduled`, { description: res.next.title });
+    },
+    onSettled: () => invalidateTime(qc),
+  });
+}
+
+export function useDeleteTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/tasks/${id}`, { method: "DELETE" }),
+    onSuccess: () => invalidateTime(qc),
+    onError,
+  });
+}
+
+// ── Events ───────────────────────────────────────────────────────────────
+export function useEvents(from: Date, to: Date) {
+  const f = from.toISOString();
+  const t = to.toISOString();
+  return useQuery<OccurrenceDTO[]>({
+    queryKey: keys.eventRange(f, t),
+    queryFn: ({ signal }) =>
+      api<{ events: OccurrenceDTO[] }>(`/events?from=${encodeURIComponent(f)}&to=${encodeURIComponent(t)}`, { signal }).then(
+        (r) => r.events,
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useEvent(id: string | null) {
+  return useQuery({
+    queryKey: ["events", "one", id],
+    queryFn: () => api<{ event: EventDTO }>(`/events/${id}`).then((r) => r.event),
+    enabled: Boolean(id),
+  });
+}
+
+export function useSaveEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: string; body: Record<string, unknown> }) =>
+      id
+        ? api<{ event: EventDTO }>(`/events/${id}`, { method: "PATCH", body }).then((r) => r.event)
+        : api<{ event: EventDTO }>("/events", { body }).then((r) => r.event),
+    onSuccess: () => invalidateTime(qc),
+    onError,
+  });
+}
+
+export function useDeleteEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/events/${id}`, { method: "DELETE" }),
+    onSuccess: () => invalidateTime(qc),
+    onError,
+  });
+}
+
+// ── Reminders ────────────────────────────────────────────────────────────
+export function useReminders() {
+  return useQuery({
+    queryKey: keys.reminders,
+    queryFn: () => api<{ active: ReminderDTO[]; history: ReminderDTO[] }>("/reminders"),
+  });
+}
+
+export function useCreateReminder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Record<string, unknown>) => api<{ reminder: ReminderDTO }>("/reminders", { body }).then((r) => r.reminder),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.reminders }),
+    onError,
+  });
+}
+
+export type ReminderActionInput =
+  | { action: "snooze"; minutes: number }
+  | { action: "reschedule"; remindAt: string }
+  | { action: "dismiss" }
+  | { action: "done" };
+
+export function useReminderAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string } & ReminderActionInput) =>
+      api<{ reminder: ReminderDTO }>(`/reminders/${id}`, { body }).then((r) => r.reminder),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.reminders }),
+    onError,
+  });
+}
+
+export function useDeleteReminder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/reminders/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.reminders }),
+    onError,
+  });
+}
+
+// ── Notes ────────────────────────────────────────────────────────────────
+export function useNotes(q: string, archived = false) {
+  return useQuery<NoteDTO[]>({
+    queryKey: [...keys.notes, q, archived],
+    queryFn: ({ signal }) =>
+      api<{ notes: NoteDTO[] }>(`/notes?q=${encodeURIComponent(q)}${archived ? "&archived=1" : ""}`, { signal }).then((r) => r.notes),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useSaveNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: string; body: Record<string, unknown> }) =>
+      id
+        ? api<{ note: NoteDTO }>(`/notes/${id}`, { method: "PATCH", body }).then((r) => r.note)
+        : api<{ note: NoteDTO }>("/notes", { body }).then((r) => r.note),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.notes }),
+    onError,
+  });
+}
+
+export function useDeleteNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/notes/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.notes }),
+    onError,
+  });
+}
+
+// ── Areas, preferences ───────────────────────────────────────────────────
+export function useAreas() {
+  return useQuery({
+    queryKey: keys.areas,
+    queryFn: () => api<{ areas: AreaDTO[] }>("/areas").then((r) => r.areas),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useSaveArea() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: string; body: { name?: string; color?: string } }) =>
+      id ? api(`/areas/${id}`, { method: "PATCH", body }) : api("/areas", { body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.areas }),
+    onError,
+  });
+}
+
+export function useDeleteArea() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/areas/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.areas });
+      qc.invalidateQueries({ queryKey: keys.tasks });
+    },
+    onError,
+  });
+}
+
+export function usePreferences() {
+  return useQuery({
+    queryKey: keys.preferences,
+    queryFn: () => api<{ preferences: Preferences }>("/preferences").then((r) => r.preferences),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function useUpdatePreferences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: Partial<Preferences>) =>
+      api<{ preferences: Preferences }>("/preferences", { method: "PATCH", body: patch }).then((r) => r.preferences),
+    onSuccess: (p) => {
+      qc.setQueryData(keys.preferences, p);
+      qc.invalidateQueries({ queryKey: keys.plan });
+    },
+    onError,
+  });
+}
+
+// ── Plan, search ─────────────────────────────────────────────────────────
+export function usePlan(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.plan,
+    queryFn: () => api<{ plan: PlanDTO }>("/plan").then((r) => r.plan),
+    enabled,
+    staleTime: 0,
+  });
+}
+
+export function useAcceptPlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (blocks: { taskId: string; title: string; startsAt: string; endsAt: string }[]) =>
+      api<{ created: number }>("/plan", { body: { blocks } }),
+    onSuccess: () => invalidateTime(qc),
+    onError,
+  });
+}
+
+export function useSearch(q: string) {
+  const term = q.trim();
+  return useQuery<SearchResultDTO[]>({
+    queryKey: keys.search(term),
+    queryFn: ({ signal }) => api<{ results: SearchResultDTO[] }>(`/search?q=${encodeURIComponent(term)}`, { signal }).then((r) => r.results),
+    enabled: term.length >= 2,
+    placeholderData: keepPreviousData,
+  });
+}

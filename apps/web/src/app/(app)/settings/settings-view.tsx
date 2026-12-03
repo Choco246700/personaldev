@@ -1,0 +1,489 @@
+"use client";
+
+import type { Preferences, SkyMode } from "@lifepilot/core/schemas";
+import { skyAt } from "@lifepilot/core/sky";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { format } from "date-fns";
+import { Download, Fingerprint, Laptop, Plus, Smartphone, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { useSky } from "@/components/sky/sky-provider";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Field, Input, Select } from "@/components/ui/field";
+import { Segmented, Switch } from "@/components/ui/misc";
+import { api, ApiError } from "@/lib/api";
+import { authClient } from "@/lib/auth-client";
+import { cn } from "@/lib/cn";
+import { useMounted } from "@/lib/use-mounted";
+import { useAreas, useDeleteArea, usePreferences, useSaveArea, useUpdatePreferences } from "@/lib/queries";
+
+const SECTIONS = [
+  ["profile", "Profile"],
+  ["day", "Your day"],
+  ["sky", "Sky"],
+  ["notifications", "Notifications"],
+  ["areas", "Areas"],
+  ["security", "Sign-in & security"],
+  ["data", "Your data"],
+] as const;
+
+export function SettingsView({ user }: { user: { name: string; email: string } }) {
+  const { data: prefs } = usePreferences();
+  return (
+    <div className="mx-auto grid max-w-[1080px] grid-cols-1 gap-3 lg:grid-cols-[220px_1fr]">
+      <nav aria-label="Settings sections" className="hidden lg:block">
+        <div className="veil sticky top-3 p-3">
+          <p className="px-3 pt-2 pb-3 font-display text-2xl">Settings</p>
+          {SECTIONS.map(([id, label]) => (
+            <a key={id} href={`#${id}`} className="block rounded-[10px] px-3 py-2 text-[14px] text-fg-muted hover:bg-well hover:text-fg">
+              {label}
+            </a>
+          ))}
+        </div>
+      </nav>
+      <div className="veil px-5 py-6 sm:px-10 sm:py-9">
+        <h1 className="font-display text-display lg:sr-only">Settings</h1>
+        <Profile user={user} />
+        {prefs ? (
+          <>
+            <Day prefs={prefs} />
+            <SkySection />
+            <Notifications prefs={prefs} />
+          </>
+        ) : (
+          <div className="mt-10 h-64 animate-pulse rounded-[16px] bg-well" />
+        )}
+        <Areas />
+        <Security />
+        <Data />
+      </div>
+    </div>
+  );
+}
+
+function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: React.ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-6 border-b border-line py-9 first:pt-2 last:border-0 last:pb-2 lg:first:pt-0">
+      <h2 id={`${id}-h`} className="font-display text-[26px] leading-tight tracking-[-0.015em]">{title}</h2>
+      {description ? <p className="mt-1 max-w-[60ch] text-sm text-fg-muted">{description}</p> : null}
+      <div className="mt-6">{children}</div>
+    </section>
+  );
+}
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
+      <div className="min-w-0">
+        <p className="text-[15px]">{label}</p>
+        {hint ? <p className="text-[13px] text-fg-faint">{hint}</p> : null}
+      </div>
+      <div className="flex items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+function Profile({ user }: { user: { name: string; email: string } }) {
+  const [name, setName] = useState(user.name);
+  const [saving, setSaving] = useState(false);
+  const router = useRouter();
+  return (
+    <Section id="profile" title="Profile">
+      <form
+        className="grid max-w-xl grid-cols-1 gap-4 sm:grid-cols-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setSaving(true);
+          const { error } = await authClient.updateUser({ name: name.trim() });
+          setSaving(false);
+          if (error) toast.error("Couldn't update your name.");
+          else {
+            toast.success("Name updated");
+            router.refresh();
+          }
+        }}
+      >
+        <Field label="Name">{(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} required />}</Field>
+        <Field label="Email" hint="Used to sign in">{(p) => <Input {...p} value={user.email} readOnly className="text-fg-muted" />}</Field>
+        {name.trim() !== user.name ? (
+          <div>
+            <Button type="submit" variant="primary" size="sm" loading={saving}>Save name</Button>
+          </div>
+        ) : null}
+      </form>
+    </Section>
+  );
+}
+
+function Day({ prefs }: { prefs: Preferences }) {
+  const update = useUpdatePreferences();
+  const zones = useMemo(() => {
+    try {
+      return Intl.supportedValuesOf("timeZone");
+    } catch {
+      return [prefs.timezone];
+    }
+  }, [prefs.timezone]);
+  const save = (patch: Partial<Preferences>) => update.mutate(patch, { onSuccess: () => toast.success("Saved", { id: "prefs" }) });
+  return (
+    <Section id="day" title="Your day" description="The planner uses these to suggest a realistic day. It only fills part of your free time, so there's room for breaks and surprises.">
+      <div className="divide-y divide-line">
+        <Row label="Day starts and ends" hint="The flight path on Today spans this window">
+          <Input type="time" aria-label="Day starts" className="w-32" defaultValue={prefs.dayStart} onBlur={(e) => e.target.value !== prefs.dayStart && save({ dayStart: e.target.value })} />
+          <span className="text-fg-faint">to</span>
+          <Input type="time" aria-label="Day ends" className="w-32" defaultValue={prefs.dayEnd} onBlur={(e) => e.target.value !== prefs.dayEnd && save({ dayEnd: e.target.value })} />
+        </Row>
+        <Row label="Longest focus block" hint="Longer tasks are split into blocks of this size">
+          <Select aria-label="Longest focus block" className="w-40" value={prefs.focusBlockMinutes} onChange={(e) => save({ focusBlockMinutes: Number(e.target.value) })}>
+            {[25, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{m} minutes</option>)}
+          </Select>
+        </Row>
+        <Row label="Break after each block">
+          <Select aria-label="Break after each block" className="w-40" value={prefs.breakMinutes} onChange={(e) => save({ breakMinutes: Number(e.target.value) })}>
+            {[0, 5, 10, 15, 20, 30].map((m) => <option key={m} value={m}>{m === 0 ? "No break" : `${m} minutes`}</option>)}
+          </Select>
+        </Row>
+        <Row label="How full to plan your day" hint={`Up to ${Math.round(prefs.planLoad * 100)}% of your free time. The rest stays open.`}>
+          <input
+            type="range"
+            min={50}
+            max={90}
+            step={5}
+            aria-label="Plan load"
+            defaultValue={prefs.planLoad * 100}
+            onPointerUp={(e) => save({ planLoad: Number((e.target as HTMLInputElement).value) / 100 })}
+            onKeyUp={(e) => save({ planLoad: Number((e.target as HTMLInputElement).value) / 100 })}
+            className="w-48 accent-[var(--accent)]"
+          />
+        </Row>
+        <Row label="Week starts on">
+          <Segmented label="Week starts on" size="sm" value={String(prefs.weekStartsOn) as "0" | "1"} onChange={(v) => save({ weekStartsOn: Number(v) as 0 | 1 })} options={[{ value: "1", label: "Monday" }, { value: "0", label: "Sunday" }]} />
+        </Row>
+        <Row label="Dates like 03/04 mean" hint="Used when you type numeric dates">
+          <Segmented label="Date order" size="sm" value={prefs.dateOrder} onChange={(v) => save({ dateOrder: v })} options={[{ value: "DMY", label: "3 April" }, { value: "MDY", label: "March 4" }]} />
+        </Row>
+        <Row label="Time zone">
+          <Select aria-label="Time zone" className="w-64" value={prefs.timezone} onChange={(e) => save({ timezone: e.target.value })}>
+            {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
+          </Select>
+        </Row>
+      </div>
+    </Section>
+  );
+}
+
+function SkySection() {
+  const { mode, setMode } = useSky();
+  const update = useUpdatePreferences();
+  const options: { value: SkyMode; label: string; hint: string; hour: number | null }[] = [
+    { value: "live", label: "Follow the day", hint: "Dawn, daylight, dusk and night as they happen", hour: null },
+    { value: "day", label: "Always day", hint: "A bright midday sky", hour: 11 },
+    { value: "night", label: "Always night", hint: "Dark mode under the stars", hour: 22 },
+  ];
+  return (
+    <Section id="sky" title="Sky" description="LifePilot's background is a sky. By default it follows your local time, so dark mode arrives with the evening.">
+      <div role="radiogroup" aria-label="Sky" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {options.map((o) => {
+          const s = o.hour === null ? null : skyAt(o.hour);
+          const bg = s
+            ? `linear-gradient(180deg, ${s.zenith}, ${s.mid} 60%, ${s.horizon})`
+            : `linear-gradient(115deg, ${skyAt(6).horizon}, ${skyAt(12).mid} 35%, ${skyAt(18.2).horizon} 65%, ${skyAt(23).zenith})`;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={mode === o.value}
+              onClick={() => {
+                setMode(o.value);
+                update.mutate({ skyMode: o.value });
+              }}
+              className={cn("overflow-hidden rounded-[18px] text-left transition-shadow", mode === o.value ? "shadow-[0_0_0_2px_var(--accent)]" : "shadow-[0_0_0_1px_var(--line-strong)] hover:shadow-[0_0_0_1px_var(--fg-faint)]")}
+            >
+              <span className="block h-24" style={{ background: bg }} />
+              <span className="block px-4 py-3">
+                <span className="block text-[15px] font-medium">{o.label}</span>
+                <span className="block text-[13px] text-fg-muted">{o.hint}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+function Notifications({ prefs }: { prefs: Preferences }) {
+  const update = useUpdatePreferences();
+  const mounted = useMounted();
+  const permission = mounted && typeof Notification !== "undefined" ? Notification.permission : "default";
+  return (
+    <Section id="notifications" title="Notifications" description="Reminders always appear inside LifePilot. Browser notifications reach you while LifePilot is open in another tab. Phone push notifications arrive with the mobile app.">
+      <div className="divide-y divide-line">
+        <Row label="Browser notifications" hint={permission === "denied" ? "Blocked in your browser's site settings" : undefined}>
+          <Switch
+            label="Browser notifications"
+            checked={prefs.browserNotifications && permission === "granted"}
+            onCheckedChange={async (v) => {
+              if (v && permission !== "granted") {
+                const p = await Notification.requestPermission();
+                if (p !== "granted") return toast.error("Your browser didn't allow notifications.");
+              }
+              update.mutate({ browserNotifications: v });
+            }}
+          />
+        </Row>
+        <Row label="Quiet hours" hint="No browser notifications in this window. Reminders still wait for you in the app.">
+          <Input type="time" aria-label="Quiet from" className="w-32" defaultValue={prefs.quietStart ?? ""} onBlur={(e) => update.mutate({ quietStart: e.target.value || null })} />
+          <span className="text-fg-faint">to</span>
+          <Input type="time" aria-label="Quiet until" className="w-32" defaultValue={prefs.quietEnd ?? ""} onBlur={(e) => update.mutate({ quietEnd: e.target.value || null })} />
+        </Row>
+      </div>
+    </Section>
+  );
+}
+
+const SWATCHES = ["#3D6BFF", "#7B5CFF", "#2FA37A", "#E0A33B", "#E5484D", "#0EA5B7", "#D946A8", "#64748B"];
+
+function Areas() {
+  const { data: areas } = useAreas();
+  const saveArea = useSaveArea();
+  const del = useDeleteArea();
+  const [draft, setDraft] = useState("");
+  return (
+    <Section id="areas" title="Areas" description="The parts of your life you organise around. Give tasks and events an area to filter by it and colour them.">
+      <ul className="flex flex-col gap-1">
+        {areas?.map((a) => (
+          <li key={a.id} className="group flex items-center gap-3 rounded-[12px] px-2 py-1.5 hover:bg-well">
+            <div className="flex gap-1">
+              {SWATCHES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-label={`Colour ${c}`}
+                  aria-pressed={a.color.toUpperCase() === c}
+                  onClick={() => saveArea.mutate({ id: a.id, body: { color: c } })}
+                  className={cn("size-4 rounded-full transition-transform", a.color.toUpperCase() === c ? "scale-110 ring-2 ring-[var(--fg)] ring-offset-2 ring-offset-[var(--pane)]" : "opacity-40 hover:opacity-100")}
+                  style={{ background: c }}
+                />
+              ))}
+            </div>
+            <input
+              aria-label="Area name"
+              defaultValue={a.name}
+              onBlur={(e) => e.target.value.trim() && e.target.value !== a.name && saveArea.mutate({ id: a.id, body: { name: e.target.value.trim() } })}
+              className="h-9 flex-1 rounded-lg bg-transparent px-2 text-[15px] outline-none focus:bg-pane"
+            />
+            <button
+              type="button"
+              aria-label={`Delete ${a.name}`}
+              onClick={() => window.confirm(`Delete the area “${a.name}”? Tasks and events in it stay, without an area.`) && del.mutate(a.id)}
+              className="grid size-8 place-items-center rounded-lg text-fg-faint opacity-0 group-hover:opacity-100 hover:text-danger focus:opacity-100"
+            >
+              <Trash2 className="size-4" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="mt-3 flex max-w-md gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!draft.trim()) return;
+          saveArea.mutate({ body: { name: draft.trim(), color: SWATCHES[(areas?.length ?? 0) % SWATCHES.length] } }, { onSuccess: () => setDraft("") });
+        }}
+      >
+        <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="New area, like Church or Side project" aria-label="New area" />
+        <Button type="submit" disabled={!draft.trim()}>
+          <Plus className="size-4" />
+          Add
+        </Button>
+      </form>
+    </Section>
+  );
+}
+
+function Security() {
+  const qc = useQueryClient();
+  const { data: passkeys, refetch: refetchPasskeys } = useQuery({
+    queryKey: ["passkeys"],
+    queryFn: async () => (await authClient.passkey.listUserPasskeys()).data ?? [],
+  });
+  const { data: sessions, refetch: refetchSessions } = useQuery({
+    queryKey: ["sessions"],
+    queryFn: async () => {
+      const [list, current] = await Promise.all([authClient.listSessions(), authClient.getSession()]);
+      return { list: list.data ?? [], currentToken: current.data?.session.token };
+    },
+  });
+  const [pw, setPw] = useState({ current: "", next: "" });
+  const [pwOpen, setPwOpen] = useState(false);
+
+  return (
+    <Section id="security" title="Sign-in & security">
+      <h3 className="text-[15px] font-semibold">Passkeys</h3>
+      <p className="mt-1 max-w-[60ch] text-[13px] text-fg-muted">Sign in with your fingerprint, face or device PIN instead of a password. Passkeys can't be phished.</p>
+      <ul className="mt-3 flex flex-col">
+        {passkeys?.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 py-2">
+            <Fingerprint className="size-4 text-fg-faint" />
+            <span className="flex-1 text-[15px]">{p.name || "Passkey"}</span>
+            <span className="text-xs text-fg-faint">Added {p.createdAt ? format(new Date(p.createdAt), "d MMM yyyy") : ""}</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={async () => {
+                if (!window.confirm("Remove this passkey? You won't be able to sign in with it any more.")) return;
+                await authClient.passkey.deletePasskey({ id: p.id });
+                refetchPasskeys();
+              }}
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Button
+        className="mt-2"
+        size="sm"
+        onClick={async () => {
+          const res = await authClient.passkey.addPasskey({ name: `${navigator.platform || "This device"} passkey` });
+          if (res?.error) toast.error("The passkey wasn't added. Your device may not support passkeys, or the prompt was cancelled.");
+          else {
+            toast.success("Passkey added");
+            refetchPasskeys();
+          }
+        }}
+      >
+        <Plus className="size-3.5" />
+        Add a passkey
+      </Button>
+
+      <h3 className="mt-9 text-[15px] font-semibold">Password</h3>
+      <Button className="mt-3" size="sm" onClick={() => setPwOpen(true)}>Change password</Button>
+      <Dialog open={pwOpen} onOpenChange={setPwOpen}>
+        <DialogContent title="Change password" description="Other devices will be signed out.">
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const { error } = await authClient.changePassword({ currentPassword: pw.current, newPassword: pw.next, revokeOtherSessions: true });
+              if (error) return toast.error(error.message ?? "Couldn't change the password. Check your current password.");
+              toast.success("Password changed. Other devices were signed out.");
+              setPw({ current: "", next: "" });
+              setPwOpen(false);
+              refetchSessions();
+            }}
+          >
+            <Field label="Current password">{(p) => <Input {...p} type="password" autoComplete="current-password" required value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />}</Field>
+            <Field label="New password" hint="At least 10 characters">{(p) => <Input {...p} type="password" autoComplete="new-password" minLength={10} required value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />}</Field>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => setPwOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={pw.next.length < 10}>Change password</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <h3 className="mt-9 text-[15px] font-semibold">Signed-in devices</h3>
+      <p className="mt-1 text-[13px] text-fg-muted">Sign out anything you don't recognise, like a lost phone.</p>
+      <ul className="mt-3 flex flex-col">
+        {sessions?.list.map((s) => {
+          const current = s.token === sessions.currentToken;
+          const mobile = /iphone|android|mobile/i.test(s.userAgent ?? "");
+          return (
+            <li key={s.id} className="flex items-center gap-3 py-2">
+              {mobile ? <Smartphone className="size-4 text-fg-faint" /> : <Laptop className="size-4 text-fg-faint" />}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px]">{describeAgent(s.userAgent)}{current ? <span className="ml-2 text-xs text-ok">This device</span> : null}</span>
+                <span className="block text-xs text-fg-faint">Last active {format(new Date(s.updatedAt), "d MMM, HH:mm")}{s.ipAddress ? `, ${s.ipAddress}` : ""}</span>
+              </span>
+              {!current ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={async () => {
+                    await authClient.revokeSession({ token: s.token });
+                    toast.success("Signed out that device");
+                    refetchSessions();
+                  }}
+                >
+                  Sign out
+                </Button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {(sessions?.list.length ?? 0) > 1 ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="mt-2"
+          onClick={async () => {
+            await authClient.revokeOtherSessions();
+            toast.success("Signed out every other device");
+            qc.invalidateQueries({ queryKey: ["sessions"] });
+          }}
+        >
+          Sign out all other devices
+        </Button>
+      ) : null}
+    </Section>
+  );
+}
+
+function describeAgent(ua?: string | null) {
+  if (!ua) return "Unknown device";
+  const browser = /edg\//i.test(ua) ? "Edge" : /chrome\//i.test(ua) ? "Chrome" : /firefox\//i.test(ua) ? "Firefox" : /safari\//i.test(ua) ? "Safari" : "Browser";
+  const os = /iphone|ipad/i.test(ua) ? "iOS" : /android/i.test(ua) ? "Android" : /mac os x/i.test(ua) ? "macOS" : /windows/i.test(ua) ? "Windows" : /linux/i.test(ua) ? "Linux" : "";
+  return os ? `${browser} on ${os}` : browser;
+}
+
+function Data() {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setConfirm(""), [open]);
+  return (
+    <Section id="data" title="Your data" description="Everything you put in LifePilot belongs to you. Nothing you store is used to train AI models.">
+      <div className="divide-y divide-line">
+        <Row label="Export everything" hint="Tasks, events, reminders, notes, areas and settings as one JSON file">
+          <a href="/api/v1/account/export" className="inline-flex h-10 items-center gap-2 rounded-ctl bg-well px-4 text-sm font-medium hover:brightness-95">
+            <Download className="size-4" />
+            Download
+          </a>
+        </Row>
+        <Row label="Delete account" hint="Permanently removes your account and everything in it">
+          <Button variant="ghost" className="text-danger" onClick={() => setOpen(true)}>Delete account</Button>
+        </Row>
+      </div>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent title="Delete your account?" description="Your tasks, events, reminders, notes and settings will be deleted for good. Download an export first if you want a copy.">
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              try {
+                await api("/account", { method: "DELETE", body: { confirm } });
+                window.location.href = "/";
+              } catch (err) {
+                setBusy(false);
+                toast.error(err instanceof ApiError ? err.message : "Couldn't delete the account.");
+              }
+            }}
+          >
+            <Field label="Type “delete my account” to confirm">{(p) => <Input {...p} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />}</Field>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Keep my account</Button>
+              <Button type="submit" variant="danger" loading={busy} disabled={confirm.trim().toLowerCase() !== "delete my account"}>Delete everything</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </Section>
+  );
+}
