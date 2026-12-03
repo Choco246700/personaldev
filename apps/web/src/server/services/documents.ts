@@ -1,0 +1,211 @@
+import "server-only";
+import { createHash, randomUUID } from "node:crypto";
+import { daysUntil, reminderTimeFor, reminderTitleFor, sniffDocumentType, titleFromFileName } from "@lifepilot/core/documents";
+import {
+  DOCUMENT_CATEGORIES,
+  MAX_DOCUMENT_BYTES,
+  documentPatch,
+  documentQuery,
+  documentRemindersInput,
+  type DocumentCategory,
+} from "@lifepilot/core/schemas";
+import { documents, reminders } from "@lifepilot/db";
+import { and, asc, desc, eq, getTableColumns, gte, ilike, isNotNull, lte, or, sql } from "drizzle-orm";
+import { db } from "../db";
+import { HttpError, notFound } from "../http";
+import { storage } from "../storage";
+
+const { text: _text, search: _search, ...listColumns } = getTableColumns(documents);
+export type DocumentRow = typeof documents.$inferSelect;
+export type DocumentSummary = Omit<DocumentRow, "text" | "search">;
+
+/** Wake the document worker. It also polls, so a missed notification only delays. */
+const notifyWorker = (id: string) => db.execute(sql`select pg_notify('document_jobs', ${id})`);
+
+export async function listDocuments(userId: string, raw: unknown): Promise<DocumentSummary[]> {
+  const q = documentQuery.parse(raw);
+  const conds = [eq(documents.userId, userId)];
+  if (q.category) conds.push(eq(documents.category, q.category));
+  if (q.q) {
+    const words = q.q.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
+    const like = `%${q.q.replace(/[%_\\]/g, "\\$&")}%`;
+    const prefix = words.length ? sql`${documents.search} @@ to_tsquery('simple', ${words.map((w) => `${w}:*`).join(" & ")})` : sql`false`;
+    conds.push(or(prefix, ilike(documents.title, like), ilike(documents.fileName, like))!);
+  }
+  return db.select(listColumns).from(documents).where(and(...conds)).orderBy(desc(documents.createdAt)).limit(500);
+}
+
+export async function getDocument(userId: string, id: string) {
+  const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), eq(documents.userId, userId)));
+  if (!doc) throw notFound("That document");
+  const linked = await db
+    .select({ id: reminders.id, title: reminders.title, remindAt: reminders.remindAt, status: reminders.status })
+    .from(reminders)
+    .where(and(eq(reminders.documentId, id), eq(reminders.userId, userId)))
+    .orderBy(asc(reminders.remindAt));
+  const { search: _s, ...rest } = doc;
+  return { ...rest, reminders: linked };
+}
+
+/**
+ * Stores an uploaded file and queues it for reading. A file the user already
+ * uploaded comes back as the existing document instead of a copy.
+ */
+export async function uploadDocument(userId: string, file: File, opts: { category?: string | null; title?: string | null } = {}) {
+  if (file.size === 0) throw new HttpError(422, "empty_file", "That file is empty.");
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    throw new HttpError(413, "too_large", `Files can be up to ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB. This one is ${(file.size / 1024 / 1024).toFixed(1)} MB.`);
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const mimeType = sniffDocumentType(bytes, file.name);
+  if (!mimeType) {
+    throw new HttpError(415, "unsupported_type", "LifePilot can store PDFs, photos and scans (JPEG, PNG or WebP) and plain text files. This file isn't one of those.");
+  }
+
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const [existing] = await db
+    .select(listColumns)
+    .from(documents)
+    .where(and(eq(documents.userId, userId), eq(documents.sha256, sha256)));
+  if (existing) return { document: existing, duplicate: true };
+
+  const category: DocumentCategory = DOCUMENT_CATEGORIES.includes(opts.category as DocumentCategory) ? (opts.category as DocumentCategory) : "other";
+  const title = opts.title?.trim().slice(0, 200) || titleFromFileName(file.name);
+  const id = randomUUID();
+  const storageKey = `${userId}/${id.replace(/-/g, "")}`;
+
+  await storage.put(storageKey, bytes);
+  try {
+    const [doc] = await db
+      .insert(documents)
+      .values({
+        id,
+        userId,
+        title,
+        category,
+        fileName: file.name.slice(0, 255) || "document",
+        mimeType,
+        sizeBytes: bytes.length,
+        sha256,
+        storageKey,
+      })
+      .returning(listColumns);
+    await notifyWorker(id);
+    return { document: doc!, duplicate: false };
+  } catch (e) {
+    await storage.remove(storageKey);
+    // Two uploads of the same file at once: the other one won.
+    if ((e as { code?: string }).code === "23505") {
+      const [dup] = await db.select(listColumns).from(documents).where(and(eq(documents.userId, userId), eq(documents.sha256, sha256)));
+      if (dup) return { document: dup, duplicate: true };
+    }
+    throw e;
+  }
+}
+
+export async function updateDocument(userId: string, id: string, raw: unknown) {
+  const patch = documentPatch.parse(raw);
+  const [doc] = await db
+    .update(documents)
+    .set(patch)
+    .where(and(eq(documents.id, id), eq(documents.userId, userId)))
+    .returning(listColumns);
+  if (!doc) throw notFound("That document");
+  return doc;
+}
+
+export async function deleteDocument(userId: string, id: string) {
+  const [doc] = await db
+    .delete(documents)
+    .where(and(eq(documents.id, id), eq(documents.userId, userId)))
+    .returning({ storageKey: documents.storageKey, thumbKey: documents.thumbKey });
+  if (!doc) throw notFound("That document");
+  await storage.remove(doc.storageKey, doc.thumbKey);
+}
+
+export async function readDocumentFile(userId: string, id: string, which: "original" | "thumb") {
+  const [doc] = await db
+    .select({ storageKey: documents.storageKey, thumbKey: documents.thumbKey, mimeType: documents.mimeType, fileName: documents.fileName })
+    .from(documents)
+    .where(and(eq(documents.id, id), eq(documents.userId, userId)));
+  if (!doc) throw notFound("That document");
+  if (which === "thumb") {
+    if (!doc.thumbKey) throw notFound("A preview for that document");
+    return { bytes: await storage.get(doc.thumbKey), mimeType: "image/webp", fileName: `${doc.fileName}.webp` };
+  }
+  return { bytes: await storage.get(doc.storageKey), mimeType: doc.mimeType, fileName: doc.fileName };
+}
+
+/** Puts a document whose reading failed back in the queue. */
+export async function retryDocument(userId: string, id: string) {
+  const [doc] = await db
+    .update(documents)
+    .set({ status: "queued", attempts: 0, error: null, lockedAt: null })
+    .where(and(eq(documents.id, id), eq(documents.userId, userId), eq(documents.status, "failed")))
+    .returning(listColumns);
+  if (!doc) throw new HttpError(409, "not_failed", "Only a document that couldn't be read can be tried again.");
+  await notifyWorker(id);
+  return doc;
+}
+
+/**
+ * Creates reminders ahead of a date the user picked from the document, at
+ * 9:00 their time. Choosing an expiry or renewal date also records it as the
+ * document's expiry, since the user has just confirmed it.
+ */
+export async function createDocumentReminders(userId: string, id: string, raw: unknown, tz: string) {
+  const input = documentRemindersInput.parse(raw);
+  const [doc] = await db.select(listColumns).from(documents).where(and(eq(documents.id, id), eq(documents.userId, userId)));
+  if (!doc) throw notFound("That document");
+
+  const now = new Date();
+  const leads = [...new Set(input.daysBefore)].sort((a, b) => b - a);
+  const rows = leads
+    .map((daysBefore) => ({ daysBefore, remindAt: reminderTimeFor(input.date, daysBefore, tz) }))
+    .filter((r) => r.remindAt > now);
+  if (!rows.length) {
+    throw new HttpError(422, "in_the_past", daysUntil(input.date, now, tz) < 0 ? "That date has already passed." : "Those reminder times have already passed.");
+  }
+
+  const category = input.kind === "due" ? "bill" : input.kind === "expiry" || input.kind === "renewal" ? "renewal" : "deadline";
+  return db.transaction(async (tx) => {
+    const created = await tx
+      .insert(reminders)
+      .values(
+        rows.map((r) => ({
+          userId,
+          documentId: id,
+          title: reminderTitleFor(doc.title, input.kind, r.daysBefore),
+          notes: `From your document “${doc.title}”.`,
+          remindAt: r.remindAt,
+          category: category as "bill" | "renewal" | "deadline",
+        })),
+      )
+      .returning();
+    if ((input.kind === "expiry" || input.kind === "renewal") && !doc.expiresOn) {
+      await tx.update(documents).set({ expiresOn: input.date }).where(eq(documents.id, id));
+    }
+    return { reminders: created, skipped: leads.length - rows.length };
+  });
+}
+
+/** Documents with a confirmed expiry from 30 days ago to `withinDays` ahead, soonest first. */
+export async function expiringDocuments(userId: string, tz: string, withinDays = 120) {
+  const today = new Date();
+  const fmt = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
+  const from = fmt(new Date(today.getTime() - 30 * 86_400_000));
+  const to = fmt(new Date(today.getTime() + withinDays * 86_400_000));
+  const rows = await db
+    .select({ id: documents.id, title: documents.title, category: documents.category, expiresOn: documents.expiresOn })
+    .from(documents)
+    .where(and(eq(documents.userId, userId), isNotNull(documents.expiresOn), gte(documents.expiresOn, from), lte(documents.expiresOn, to)))
+    .orderBy(asc(documents.expiresOn))
+    .limit(20);
+  return rows.map((r) => ({ ...r, expiresOn: r.expiresOn!, daysLeft: daysUntil(r.expiresOn!, today, tz) }));
+}
+
+/** Every document row a user has, for export. */
+export async function documentsForExport(userId: string) {
+  return db.select().from(documents).where(eq(documents.userId, userId)).orderBy(asc(documents.createdAt));
+}
+

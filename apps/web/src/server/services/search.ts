@@ -1,10 +1,10 @@
 import "server-only";
-import { events, notes, reminders, tasks } from "@lifepilot/db";
+import { documents, events, notes, reminders, tasks } from "@lifepilot/db";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { db } from "../db";
 
 export interface SearchResult {
-  type: "task" | "note" | "event" | "reminder";
+  type: "task" | "note" | "event" | "reminder" | "document";
   id: string;
   title: string;
   snippet: string | null;
@@ -32,7 +32,7 @@ export async function searchAll(userId: string, raw: string): Promise<SearchResu
     .map((w) => `${w}:*`)
     .join(" & ") || "''"})`;
 
-  const [t, n, e, r] = await Promise.all([
+  const [t, n, e, r, d] = await Promise.all([
     db
       .select({
         id: tasks.id,
@@ -73,6 +73,17 @@ export async function searchAll(userId: string, raw: string): Promise<SearchResu
       .where(and(eq(reminders.userId, userId), ilike(reminders.title, like)))
       .orderBy(desc(reminders.remindAt))
       .limit(10),
+    db
+      .select({
+        id: documents.id,
+        title: documents.title,
+        date: documents.createdAt,
+        snippet: sql<string | null>`case when ${documents.text} is null then null else ts_headline('simple', left(${documents.text}, 20000), ${prefixQ}, ${HEADLINE}) end`,
+        rank: sql<number>`ts_rank(${documents.search}, ${prefixQ}) + case when ${documents.title} ilike ${like} then 0.5 else 0 end`,
+      })
+      .from(documents)
+      .where(and(eq(documents.userId, userId), or(sql`${documents.search} @@ ${prefixQ}`, ilike(documents.title, like), ilike(documents.fileName, like))))
+      .limit(15),
   ]);
 
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -80,6 +91,7 @@ export async function searchAll(userId: string, raw: string): Promise<SearchResu
     ...t.map((x) => ({ type: "task" as const, id: x.id, title: x.title, snippet: x.snippet, date: iso(x.date), status: x.status, rank: Number(x.rank) + 0.2 })),
     ...n.map((x) => ({ type: "note" as const, id: x.id, title: x.title || "Untitled note", snippet: x.snippet, date: iso(x.date), rank: Number(x.rank) + 0.1 })),
     ...e.map((x) => ({ type: "event" as const, id: x.id, title: x.title, snippet: x.snippet, date: iso(x.date), rank: 0.3 })),
+    ...d.map((x) => ({ type: "document" as const, id: x.id, title: x.title, snippet: x.snippet, date: iso(x.date), rank: Number(x.rank) + 0.15 })),
     ...r.map((x) => ({ type: "reminder" as const, id: x.id, title: x.title, snippet: null, date: iso(x.date), status: x.status, rank: 0.25 })),
   ];
   return results.sort((a, b) => b.rank - a.rank).slice(0, 40);

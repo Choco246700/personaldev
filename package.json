@@ -9,6 +9,8 @@
     "test": "pnpm -r test",
     "db:generate": "pnpm --filter @lifepilot/db generate",
     "db:migrate": "pnpm --filter @lifepilot/db migrate",
-    "db:studio": "pnpm --filter @lifepilot/db studio"
+    "db:studio": "pnpm --filter @lifepilot/db studio",
+    "worker": "cd workers/documents && uv run --env-file ../../apps/web/.env.local lifepilot-documents",
+    "test:worker": "cd workers/documents && uv run pytest -q"
   }
 }

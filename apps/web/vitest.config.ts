@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
@@ -11,7 +14,13 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    env: { DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/lifepilot_test", TZ: "UTC" },
+    env: {
+      DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/lifepilot_test",
+      TZ: "UTC",
+      // A throwaway key and folder: test files never mix with real ones.
+      DOCUMENTS_KEY: Buffer.alloc(32, 7).toString("base64"),
+      STORAGE_DIR: mkdtempSync(path.join(tmpdir(), "lifepilot-test-")),
+    },
     fileParallelism: false,
     testTimeout: 20_000,
   },

@@ -1,0 +1,1 @@
+"""LifePilot document worker."""

@@ -63,7 +63,7 @@ export function Sheet({
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-40 bg-[rgb(8_12_32/0.18)] md:bg-transparent" />
         <D.Content
-          className="veil fixed inset-y-2 right-2 z-50 flex w-[min(480px,calc(100vw-16px))] flex-col overflow-hidden outline-none data-[state=open]:animate-[sheet-in_.32s_var(--ease-glide)]"
+          className="veil ![background:var(--sheet)] fixed inset-y-2 right-2 z-50 flex w-[min(480px,calc(100vw-16px))] flex-col overflow-hidden outline-none data-[state=open]:animate-[sheet-in_.32s_var(--ease-glide)]"
           aria-describedby={undefined}
         >
           <D.Title className="sr-only">{title}</D.Title>

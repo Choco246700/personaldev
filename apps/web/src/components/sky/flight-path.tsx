@@ -24,6 +24,10 @@ interface Props {
   className?: string;
   /** Compact: fewer labels, shorter arc. */
   compact?: boolean;
+  /** How times are written on labels and the scale. Defaults to "9:30". */
+  formatTime?: (d: Date) => string;
+  /** Accessible description of the arc. */
+  label?: string;
 }
 
 const fmt = (d: Date) => format(d, d.getMinutes() === 0 ? "H:00" : "H:mm");
@@ -33,7 +37,7 @@ const fmt = (d: Date) => format(d, d.getMinutes() === 0 ? "H:00" : "H:mm");
  * Elapsed time is drawn solid, the rest dashed. Events and focus blocks sit
  * on the arc as segments; the sun marks now.
  */
-export function FlightPath({ dayStart, dayEnd, now, waypoints, onSelect, animate = true, className, compact }: Props) {
+export function FlightPath({ dayStart, dayEnd, now, waypoints, onSelect, animate = true, className, compact, formatTime = fmt, label }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
   const gid = useId().replace(/:/g, "");
@@ -146,7 +150,7 @@ export function FlightPath({ dayStart, dayEnd, now, waypoints, onSelect, animate
   const past = (it: Waypoint) => (it.end ?? it.start) < now;
 
   return (
-    <div ref={wrap} className={cn("relative w-full select-none", className)} style={{ height: H }}>
+    <div ref={wrap} className={cn("relative w-full select-none", className)} style={{ height: H }} role={label ? "group" : undefined} aria-label={label}>
       {w > 0 && (
         <>
           <svg width={w} height={H} className="absolute inset-0 overflow-visible" aria-hidden>
@@ -218,9 +222,9 @@ export function FlightPath({ dayStart, dayEnd, now, waypoints, onSelect, animate
           {/* Time scale */}
           <div className="pointer-events-none absolute inset-x-0 flex justify-between text-[11px] text-fg-faint tabular" style={{ top: base + 8, paddingInline: padX - 8 }}>
             {/* A scale mark steps aside when the "now" time, low on the arc, would sit on it. */}
-            <span className={cn(nearNow(sun.x - padX) && "invisible")}>{fmt(dayStart)}</span>
-            <span className={cn(nearNow(sun.x - w / 2) && "invisible")}>{fmt(new Date((dayStart.getTime() + dayEnd.getTime()) / 2))}</span>
-            <span className={cn(nearNow(sun.x - (w - padX)) && "invisible")}>{fmt(dayEnd)}</span>
+            <span className={cn(nearNow(sun.x - padX) && "invisible")}>{formatTime(dayStart)}</span>
+            <span className={cn(nearNow(sun.x - w / 2) && "invisible")}>{formatTime(new Date((dayStart.getTime() + dayEnd.getTime()) / 2))}</span>
+            <span className={cn(nearNow(sun.x - (w - padX)) && "invisible")}>{formatTime(dayEnd)}</span>
           </div>
 
           {/* Now label */}
@@ -228,7 +232,7 @@ export function FlightPath({ dayStart, dayEnd, now, waypoints, onSelect, animate
             className="pointer-events-none absolute -translate-x-1/2 text-[11px] font-semibold text-[color-mix(in_oklab,var(--color-sun-deep)_80%,var(--fg))] tabular transition-opacity"
             style={{ left: sun.x, top: sun.y + 16, opacity: progress >= nowT - 0.001 ? 1 : 0 }}
           >
-            {fmt(now)}
+            {formatTime(now)}
           </div>
 
           {/* Labels */}
@@ -247,8 +251,8 @@ export function FlightPath({ dayStart, dayEnd, now, waypoints, onSelect, animate
             >
               <span className="truncate text-[13px] leading-tight font-medium text-fg">{it.title}</span>
               <span className="text-[11px] text-fg-faint tabular">
-                {fmt(it.start)}
-                {it.end && it.end.getTime() !== it.start.getTime() ? `–${fmt(it.end)}` : ""}
+                {formatTime(it.start)}
+                {it.end && it.end.getTime() !== it.start.getTime() ? `–${formatTime(it.end)}` : ""}
                 {next ? <span className="ml-1.5 text-accent">next</span> : null}
               </span>
             </button>

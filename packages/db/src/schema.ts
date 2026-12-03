@@ -2,6 +2,7 @@ import { relations, sql, type SQL } from "drizzle-orm";
 import {
   boolean,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -11,6 +12,7 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -225,11 +227,12 @@ export const reminders = pgTable(
     offsetMinutes: integer(),
     taskId: uuid().references(() => tasks.id, { onDelete: "cascade" }),
     eventId: uuid().references(() => events.id, { onDelete: "cascade" }),
+    documentId: uuid().references((): any => documents.id, { onDelete: "cascade" }),
     firedAt: ts(),
     snoozeCount: integer().notNull().default(0),
     ...timestamps,
   },
-  (t) => [index().on(t.userId, t.status, t.remindAt), index().on(t.taskId), index().on(t.eventId)],
+  (t) => [index().on(t.userId, t.status, t.remindAt), index().on(t.taskId), index().on(t.eventId), index().on(t.documentId)],
 );
 
 export const notes = pgTable(
@@ -250,6 +253,66 @@ export const notes = pgTable(
     ...timestamps,
   },
   (t) => [index().on(t.userId, t.archived, t.pinned), index("notes_search_idx").using("gin", t.search)],
+);
+
+export const documentCategory = pgEnum("document_category", [
+  "identity",
+  "finance",
+  "home",
+  "health",
+  "education",
+  "work",
+  "vehicle",
+  "other",
+]);
+export const documentStatus = pgEnum("document_status", ["queued", "processing", "ready", "failed"]);
+
+/**
+ * Uploaded files. The file itself is encrypted in storage (see the web app's
+ * storage module); this row holds what the reader found in it. Rows in
+ * `queued` are picked up by the document worker.
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    title: text().notNull(),
+    category: documentCategory().notNull().default("other"),
+    notes: text(),
+    tags: text().array().notNull().default(sql`'{}'::text[]`),
+    fileName: text().notNull(),
+    mimeType: text().notNull(),
+    sizeBytes: integer().notNull(),
+    sha256: text().notNull(),
+    storageKey: text().notNull(),
+    thumbKey: text(),
+    pageCount: integer(),
+    status: documentStatus().notNull().default("queued"),
+    attempts: integer().notNull().default(0),
+    lockedAt: ts(),
+    error: text(),
+    processedAt: ts(),
+    /** Text read from the file: embedded PDF text, OCR, or the file itself. */
+    text: text(),
+    textSource: text(),
+    findings: jsonb().$type<{ kind: string; date: string; context: string }[]>().notNull().default(sql`'[]'::jsonb`),
+    suggestedCategory: documentCategory("suggested_category"),
+    /** Confirmed by the user, never set by the reader on its own. */
+    expiresOn: date({ mode: "string" }),
+    search: tsvector().generatedAlwaysAs(
+      (): SQL =>
+        sql`setweight(to_tsvector('simple', coalesce(${documents.title}, '')), 'A') || setweight(to_tsvector('simple', coalesce(${documents.notes}, '')), 'B') || setweight(to_tsvector('simple', left(coalesce(${documents.text}, ''), 200000)), 'C')`,
+    ),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.userId, t.createdAt),
+    index().on(t.status, t.createdAt),
+    index().on(t.userId, t.expiresOn),
+    uniqueIndex().on(t.userId, t.sha256),
+    index("documents_search_idx").using("gin", t.search),
+  ],
 );
 
 export const preferences = pgTable("preferences", {
@@ -293,4 +356,5 @@ export type Event = typeof events.$inferSelect;
 export type Reminder = typeof reminders.$inferSelect;
 export type Note = typeof notes.$inferSelect;
 export type Area = typeof areas.$inferSelect;
+export type Document = typeof documents.$inferSelect;
 export type User = typeof user.$inferSelect;

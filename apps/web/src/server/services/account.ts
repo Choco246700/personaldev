@@ -1,7 +1,10 @@
 import "server-only";
 import { areas, auditLog, events, notes, preferences, reminders, tasks, user } from "@lifepilot/db";
 import { eq } from "drizzle-orm";
+import { zipSync } from "fflate";
 import { db } from "../db";
+import { storage } from "../storage";
+import { documentsForExport } from "./documents";
 
 export async function audit(userId: string | null, action: string, meta: { ipAddress: string | null; userAgent: string | null }, detail?: unknown) {
   await db.insert(auditLog).values({ userId, action, detail: detail ?? null, ...meta });
@@ -10,7 +13,7 @@ export async function audit(userId: string | null, action: string, meta: { ipAdd
 /** Everything LifePilot stores about the user, in a portable JSON document. */
 export async function exportAccount(userId: string) {
   const strip = <T extends { search?: unknown }>(rows: T[]) => rows.map(({ search: _s, ...r }) => r);
-  const [u, prefs, a, t, e, r, n, log] = await Promise.all([
+  const [u, prefs, a, t, e, r, n, d, log] = await Promise.all([
     db.select({ id: user.id, name: user.name, email: user.email, createdAt: user.createdAt }).from(user).where(eq(user.id, userId)),
     db.select().from(preferences).where(eq(preferences.userId, userId)),
     db.select().from(areas).where(eq(areas.userId, userId)),
@@ -18,6 +21,7 @@ export async function exportAccount(userId: string) {
     db.select().from(events).where(eq(events.userId, userId)),
     db.select().from(reminders).where(eq(reminders.userId, userId)),
     db.select().from(notes).where(eq(notes.userId, userId)),
+    documentsForExport(userId),
     db.select().from(auditLog).where(eq(auditLog.userId, userId)),
   ]);
   return {
@@ -31,11 +35,36 @@ export async function exportAccount(userId: string) {
     events: e,
     reminders: r,
     notes: strip(n),
+    documents: d.map(({ search: _s, storageKey: _k, thumbKey: _t, lockedAt: _l, attempts: _a, ...doc }, i) => ({ ...doc, file: archivePath(i, doc.fileName) })),
     auditLog: log,
   };
 }
 
-/** Permanently deletes the user. Every owned row cascades. */
+const archivePath = (i: number, name: string) => `documents/${String(i + 1).padStart(3, "0")}-${name.replace(/[^\p{L}\p{N}._ -]/gu, "_").slice(0, 120)}`;
+
+/**
+ * The export as a zip: everything in `lifepilot-export.json`, plus each
+ * document's original file, decrypted, under `documents/`.
+ */
+export async function exportArchive(userId: string): Promise<Uint8Array> {
+  const data = await exportAccount(userId);
+  const rows = await documentsForExport(userId);
+  const files: Record<string, Uint8Array | [Uint8Array, { level: 0 }]> = {
+    "lifepilot-export.json": new TextEncoder().encode(JSON.stringify(data, null, 2)),
+  };
+  for (const [i, doc] of rows.entries()) {
+    try {
+      // Stored files are already compressed or small; skip recompressing them.
+      files[archivePath(i, doc.fileName)] = [await storage.get(doc.storageKey), { level: 0 }];
+    } catch (e) {
+      console.error("[export] couldn't read a stored document", doc.id, e);
+    }
+  }
+  return zipSync(files, { level: 6 });
+}
+
+/** Permanently deletes the user: every owned row cascades, then their stored files go. */
 export async function deleteAccount(userId: string) {
   await db.delete(user).where(eq(user.id, userId));
+  await storage.removeUser(userId);
 }

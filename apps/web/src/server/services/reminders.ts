@@ -1,7 +1,7 @@
 import "server-only";
 import { nextOccurrence } from "@lifepilot/core/recurrence";
 import { reminderAction, reminderInput } from "@lifepilot/core/schemas";
-import { events, reminders, tasks } from "@lifepilot/db";
+import { documents, events, reminders, tasks } from "@lifepilot/db";
 import { and, asc, desc, eq, inArray, lte } from "drizzle-orm";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
@@ -26,7 +26,11 @@ export async function listReminders(userId: string) {
   return { active, history };
 }
 
-async function assertLinks(userId: string, taskId?: string | null, eventId?: string | null) {
+async function assertLinks(userId: string, taskId?: string | null, eventId?: string | null, documentId?: string | null) {
+  if (documentId) {
+    const [d] = await db.select({ id: documents.id }).from(documents).where(and(eq(documents.id, documentId), eq(documents.userId, userId)));
+    if (!d) throw new HttpError(422, "invalid", "The linked document doesn't exist.");
+  }
   if (taskId) {
     const [t] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)));
     if (!t) throw new HttpError(422, "invalid", "The linked task doesn't exist.");
@@ -39,7 +43,7 @@ async function assertLinks(userId: string, taskId?: string | null, eventId?: str
 
 export async function createReminder(userId: string, raw: unknown) {
   const input = reminderInput.parse(raw);
-  await assertLinks(userId, input.taskId, input.eventId);
+  await assertLinks(userId, input.taskId, input.eventId, input.documentId);
   const [r] = await db
     .insert(reminders)
     .values({ ...input, userId, remindAt: new Date(input.remindAt) })

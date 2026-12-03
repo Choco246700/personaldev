@@ -42,3 +42,28 @@ export type Wire<T> = T extends Date
     : T extends object
       ? { [K in keyof T]: Wire<T[K]> }
       : T;
+
+/**
+ * Uploads a file with progress (fetch can't report upload progress yet).
+ * Resolves with the API's JSON, rejects with an ApiError.
+ */
+export function uploadFile<T>(path: string, form: FormData, onProgress?: (fraction: number) => void): { promise: Promise<T>; abort: () => void } {
+  const xhr = new XMLHttpRequest();
+  const promise = new Promise<T>((resolve, reject) => {
+    xhr.open("POST", `/api/v1${path}`);
+    xhr.setRequestHeader("x-timezone", tz());
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.onload = () => {
+      const data = xhr.response ?? {};
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data as T);
+      if (xhr.status === 401) window.location.href = "/sign-in";
+      const err = (data as { error?: { code: string; message: string } }).error;
+      reject(new ApiError(xhr.status, err?.code ?? "error", err?.message ?? "The upload didn't go through."));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "offline", "Couldn't reach LifePilot. Check your connection and try again."));
+    xhr.onabort = () => reject(new ApiError(0, "aborted", "Upload cancelled."));
+    xhr.send(form);
+  });
+  return { promise, abort: () => xhr.abort() };
+}

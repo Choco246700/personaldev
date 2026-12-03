@@ -450,7 +450,7 @@ function Data() {
   return (
     <Section id="data" title="Your data" description="Everything you put in LifePilot belongs to you. Nothing you store is used to train AI models.">
       <div className="divide-y divide-line">
-        <Row label="Export everything" hint="Tasks, events, reminders, notes, areas and settings as one JSON file">
+        <Row label="Export everything" hint="A zip with your tasks, events, reminders, notes, documents and settings, plus every file you uploaded">
           <a href="/api/v1/account/export" className="inline-flex h-10 items-center gap-2 rounded-ctl bg-well px-4 text-sm font-medium hover:brightness-95">
             <Download className="size-4" />
             Download
@@ -461,7 +461,7 @@ function Data() {
         </Row>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent title="Delete your account?" description="Your tasks, events, reminders, notes and settings will be deleted for good. Download an export first if you want a copy.">
+        <DialogContent title="Delete your account?" description="Your tasks, events, reminders, notes, documents and settings will be deleted for good. Download an export first if you want a copy.">
           <form
             className="flex flex-col gap-4"
             onSubmit={async (e) => {

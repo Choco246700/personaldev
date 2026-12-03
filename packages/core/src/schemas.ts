@@ -156,6 +156,7 @@ export const reminderInput = z.object({
   recurrence: rrule,
   taskId: z.uuid().nullish(),
   eventId: z.uuid().nullish(),
+  documentId: z.uuid().nullish(),
 });
 export type ReminderInput = z.input<typeof reminderInput>;
 
@@ -178,6 +179,76 @@ export const noteInput = z.object({
 });
 export type NoteInput = z.input<typeof noteInput>;
 export const notePatch = noteInput.partial();
+
+// ── Documents ───────────────────────────────────────────────────────────
+export const DOCUMENT_CATEGORIES = ["identity", "finance", "home", "health", "education", "work", "vehicle", "other"] as const;
+export type DocumentCategory = (typeof DOCUMENT_CATEGORIES)[number];
+export const DOCUMENT_CATEGORY_LABEL: Record<DocumentCategory, string> = {
+  identity: "Identity",
+  finance: "Money & bills",
+  home: "Home",
+  health: "Health",
+  education: "Education",
+  work: "Work",
+  vehicle: "Vehicle",
+  other: "Other",
+};
+
+export const DOCUMENT_STATUSES = ["queued", "processing", "ready", "failed"] as const;
+export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
+
+/** Dates the reader can find in a document, by what the document calls them. */
+export const FINDING_KINDS = ["expiry", "renewal", "due", "issue", "start", "date"] as const;
+export type FindingKind = (typeof FINDING_KINDS)[number];
+export const FINDING_LABEL: Record<FindingKind, string> = {
+  expiry: "Expires",
+  renewal: "Renews or ends",
+  due: "Due",
+  issue: "Issued",
+  start: "Starts",
+  date: "Mentioned",
+};
+export interface DocumentFinding {
+  kind: FindingKind;
+  /** Calendar date, YYYY-MM-DD. */
+  date: string;
+  /** The words around the date, as written in the document. */
+  context: string;
+}
+
+export const DOCUMENT_TYPES = {
+  "application/pdf": "PDF",
+  "image/jpeg": "JPEG image",
+  "image/png": "PNG image",
+  "image/webp": "WebP image",
+  "text/plain": "Text file",
+} as const;
+export type DocumentMime = keyof typeof DOCUMENT_TYPES;
+export const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
+
+const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+
+export const documentPatch = z.object({
+  title: z.string().trim().min(1, "Give the document a name").max(200),
+  category: z.enum(DOCUMENT_CATEGORIES),
+  notes: z.string().max(10_000).nullable(),
+  tags: tags,
+  expiresOn: calendarDate.nullable(),
+}).partial();
+export type DocumentPatch = z.input<typeof documentPatch>;
+
+export const documentQuery = z.object({
+  category: z.enum(DOCUMENT_CATEGORIES).optional(),
+  q: z.string().trim().max(200).optional(),
+});
+
+/** Reminders ahead of a date in a document: one per lead time, at 9:00 local time. */
+export const documentRemindersInput = z.object({
+  date: calendarDate,
+  kind: z.enum(FINDING_KINDS).default("expiry"),
+  daysBefore: z.array(z.number().int().min(0).max(365)).min(1).max(4),
+});
+export type DocumentRemindersInput = z.input<typeof documentRemindersInput>;
 
 // ── Preferences ─────────────────────────────────────────────────────────
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");

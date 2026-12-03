@@ -2,7 +2,7 @@
 
 import { scoreTask } from "@lifepilot/core/planner";
 import { addDays, format, isSameDay, startOfDay } from "date-fns";
-import { ArrowUpRight, Bell, CalendarDays, Inbox, Play, Plus, Repeat2, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, Bell, CalendarDays, FileClock, Inbox, Play, Plus, Repeat2, Sparkles, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { PlanDialog } from "@/components/planner/plan-dialog";
@@ -15,7 +15,7 @@ import { TaskCheck } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { dueLabel, greeting, timeLabel } from "@/lib/dates";
 import { useMounted } from "@/lib/use-mounted";
-import { useAreas, useEvents, usePreferences, useReminders, useTasks, useUpdateTask } from "@/lib/queries";
+import { useAreas, useEvents, useExpiringDocuments, usePreferences, useReminders, useTasks, useUpdateTask } from "@/lib/queries";
 import type { OccurrenceDTO, TaskDTO } from "@/lib/types";
 
 function useNow(intervalMs = 60_000) {
@@ -126,6 +126,8 @@ function TodayLive({ firstName }: { firstName: string }) {
   const comingUp = useMemo(() => buildComingUp(events ?? [], upcoming ?? [], now), [events, upcoming, now]);
   const firedReminders = reminders?.active.filter((r) => r.status === "fired") ?? [];
   const slipping = open.filter((t) => t.postponeCount >= 2);
+  const { data: expiringAll } = useExpiringDocuments();
+  const expiring = (expiringAll ?? []).filter((d) => d.daysLeft <= 60);
 
   const summary = (() => {
     if (loadingTasks) return " ";
@@ -299,13 +301,26 @@ function TodayLive({ firstName }: { firstName: string }) {
                 }
               />
               <Nudge
+                show={expiring.length > 0}
+                icon={<FileClock />}
+                tone={expiring.some((d) => d.daysLeft <= 14) ? "danger" : "warn"}
+                href={expiring.length === 1 ? `/documents?id=${expiring[0]!.id}` : "/documents"}
+                text={
+                  expiring.length === 1
+                    ? expiring[0]!.daysLeft < 0
+                      ? `“${expiring[0]!.title}” expired ${-expiring[0]!.daysLeft} ${expiring[0]!.daysLeft === -1 ? "day" : "days"} ago`
+                      : `“${expiring[0]!.title}” expires ${expiring[0]!.daysLeft === 0 ? "today" : expiring[0]!.daysLeft === 1 ? "tomorrow" : `in ${expiring[0]!.daysLeft} days`}`
+                    : `${expiring.length} documents expire within two months`
+                }
+              />
+              <Nudge
                 show={(inbox?.length ?? 0) > 0}
                 icon={<Inbox />}
                 tone="neutral"
                 href="/tasks?view=inbox"
                 text={`${inbox?.length} ${inbox?.length === 1 ? "item" : "items"} in your inbox still need a day or a home`}
               />
-              {!firedReminders.length && !overdue.length && !slipping.length && !inbox?.length ? (
+              {!firedReminders.length && !overdue.length && !slipping.length && !inbox?.length && !expiring.length ? (
                 <li className="px-3 pb-2 text-sm text-fg-muted">Nothing’s slipping. Inbox empty, nothing overdue.</li>
               ) : null}
             </ul>

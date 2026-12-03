@@ -2,7 +2,7 @@
 
 import { Command } from "cmdk";
 import { format } from "date-fns";
-import { Bell, CalendarDays, CheckCircle2, Circle, NotebookPen, Plus, Search, Settings, Sun } from "lucide-react";
+import { Bell, CalendarDays, CheckCircle2, Circle, FileText, NotebookPen, Plus, Search, Settings, Sun } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog as D } from "radix-ui";
 import { useEffect, useState } from "react";
@@ -17,6 +17,7 @@ const NAV = [
   { label: "Calendar", href: "/calendar", icon: CalendarDays },
   { label: "Reminders", href: "/reminders", icon: Bell },
   { label: "Notes", href: "/notes", icon: NotebookPen },
+  { label: "Documents", href: "/documents", icon: FileText },
   { label: "Settings", href: "/settings", icon: Settings },
 ] as const;
 
@@ -25,6 +26,7 @@ const TYPE_LABEL: Record<SearchResultDTO["type"], string> = {
   note: "Notes",
   event: "Events",
   reminder: "Reminders",
+  document: "Documents",
 };
 
 /** Renders a snippet where only <mark> is allowed through. */
@@ -64,6 +66,7 @@ export function SearchPalette() {
     go(() => {
       if (r.type === "task") openTask(r.id);
       else if (r.type === "note") router.push(`/notes?id=${r.id}`);
+      else if (r.type === "document") router.push(`/documents?id=${r.id}`);
       else if (r.type === "event") router.push(`/calendar?date=${r.date?.slice(0, 10) ?? ""}&view=day`);
       else router.push("/reminders");
     });
@@ -88,7 +91,7 @@ export function SearchPalette() {
               <Command.Input
                 value={q}
                 onValueChange={setQ}
-                placeholder="Search tasks, notes, events and reminders"
+                placeholder="Search tasks, notes, events, reminders and documents"
                 className="h-14 flex-1 bg-transparent text-[17px] outline-none placeholder:text-fg-faint"
               />
               {isFetching ? <span className="size-1.5 animate-pulse rounded-full bg-accent" aria-label="Searching" /> : <Kbd>esc</Kbd>}
@@ -122,6 +125,8 @@ export function SearchPalette() {
                           <NotebookPen />
                         ) : r.type === "event" ? (
                           <CalendarDays />
+                        ) : r.type === "document" ? (
+                          <FileText />
                         ) : (
                           <Bell />
                         )

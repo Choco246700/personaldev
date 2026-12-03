@@ -6,6 +6,9 @@ import { toast } from "sonner";
 import { api, ApiError } from "./api";
 import type {
   AreaDTO,
+  DocumentDTO,
+  DocumentDetailDTO,
+  ExpiringDocumentDTO,
   EventDTO,
   NoteDTO,
   OccurrenceDTO,
@@ -28,6 +31,10 @@ export const keys = {
   preferences: ["preferences"] as const,
   plan: ["plan"] as const,
   search: (q: string) => ["search", q] as const,
+  documents: ["documents"] as const,
+  documentList: (category: string, q: string) => ["documents", "list", category, q] as const,
+  document: (id: string) => ["documents", "one", id] as const,
+  expiring: ["documents", "expiring"] as const,
 };
 
 const onError = (e: unknown) => toast.error(e instanceof ApiError ? e.message : "Something went wrong.");
@@ -305,5 +312,81 @@ export function useSearch(q: string) {
     queryFn: ({ signal }) => api<{ results: SearchResultDTO[] }>(`/search?q=${encodeURIComponent(term)}`, { signal }).then((r) => r.results),
     enabled: term.length >= 2,
     placeholderData: keepPreviousData,
+  });
+}
+
+// ── Documents ────────────────────────────────────────────────────────────
+const reading = (d: { status: string }) => d.status === "queued" || d.status === "processing";
+
+export function useDocuments(category: string, q: string) {
+  const params = new URLSearchParams();
+  if (category) params.set("category", category);
+  if (q.trim()) params.set("q", q.trim());
+  return useQuery<DocumentDTO[]>({
+    queryKey: keys.documentList(category, q.trim()),
+    queryFn: ({ signal }) => api<{ documents: DocumentDTO[] }>(`/documents?${params}`, { signal }).then((r) => r.documents),
+    placeholderData: keepPreviousData,
+    // Check back while the worker is reading something.
+    refetchInterval: (query) => (query.state.data?.some(reading) ? 2500 : false),
+  });
+}
+
+export function useDocument(id: string | null) {
+  return useQuery<DocumentDetailDTO>({
+    queryKey: keys.document(id ?? ""),
+    queryFn: () => api<{ document: DocumentDetailDTO }>(`/documents/${id}`).then((r) => r.document),
+    enabled: Boolean(id),
+    refetchInterval: (query) => (query.state.data && reading(query.state.data) ? 2500 : false),
+  });
+}
+
+export function useExpiringDocuments() {
+  return useQuery<ExpiringDocumentDTO[]>({
+    queryKey: keys.expiring,
+    queryFn: () => api<{ documents: ExpiringDocumentDTO[] }>("/documents/expiring").then((r) => r.documents),
+  });
+}
+
+export function useUpdateDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
+      api<{ document: DocumentDTO }>(`/documents/${id}`, { method: "PATCH", body }).then((r) => r.document),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.documents }),
+    onError,
+  });
+}
+
+export function useDeleteDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/documents/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.documents });
+      qc.invalidateQueries({ queryKey: keys.reminders });
+    },
+    onError,
+  });
+}
+
+export function useRetryDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/documents/${id}/retry`, { method: "POST" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.documents }),
+    onError,
+  });
+}
+
+export function useDocumentReminders() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: { date: string; kind: string; daysBefore: number[] } }) =>
+      api<{ reminders: unknown[]; skipped: number }>(`/documents/${id}/reminders`, { body }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.documents });
+      qc.invalidateQueries({ queryKey: keys.reminders });
+    },
+    onError,
   });
 }

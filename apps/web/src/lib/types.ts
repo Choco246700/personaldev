@@ -1,4 +1,5 @@
-import type { Area, Note, Reminder, Task, Event as EventRow } from "@lifepilot/db/schema";
+import type { DocumentFinding, FindingKind } from "@lifepilot/core/schemas";
+import type { Area, Document as DocumentRow, Note, Reminder, Task, Event as EventRow } from "@lifepilot/db/schema";
 import type { Wire } from "./api";
 
 export type TaskDTO = Wire<Omit<Task, "search">> & { subtasks: Wire<Omit<Task, "search">>[] };
@@ -35,11 +36,24 @@ export interface PlanDTO {
 }
 
 export interface SearchResultDTO {
-  type: "task" | "note" | "event" | "reminder";
+  type: "task" | "note" | "event" | "reminder" | "document";
   id: string;
   title: string;
   snippet: string | null;
   date: string | null;
   status?: string;
   rank: number;
+}
+
+export type DocumentDTO = Wire<Omit<DocumentRow, "text" | "search" | "findings">> & { findings: (DocumentFinding & { kind: FindingKind })[] };
+export type DocumentDetailDTO = DocumentDTO & {
+  text: string | null;
+  reminders: { id: string; title: string; remindAt: string; status: string }[];
+};
+export interface ExpiringDocumentDTO {
+  id: string;
+  title: string;
+  category: DocumentRow["category"];
+  expiresOn: string;
+  daysLeft: number;
 }

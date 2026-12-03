@@ -1,7 +1,7 @@
 "use client";
 
 import type { SkyMode } from "@lifepilot/core/schemas";
-import { Bell, CalendarDays, CheckCircle2, LogOut, Moon, NotebookPen, Plus, Search, Settings, Sun, SunMoon } from "lucide-react";
+import { Bell, CalendarDays, CheckCircle2, FileText, LogOut, Moon, NotebookPen, Plus, Search, Settings, Sun, SunMoon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -27,6 +27,7 @@ const NAV = [
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/reminders", label: "Reminders", icon: Bell },
   { href: "/notes", label: "Notes", icon: NotebookPen },
+  { href: "/documents", label: "Documents", icon: FileText },
 ] as const;
 
 export interface ShellUser {
@@ -263,6 +264,7 @@ function TopBar({ user }: { user: ShellUser }) {
             <MenuLabel>{user.email}</MenuLabel>
             <MenuItem icon={<Settings />} onSelect={() => router.push("/settings")}>Settings</MenuItem>
             <MenuItem icon={<NotebookPen />} onSelect={() => router.push("/notes")}>Notes</MenuItem>
+            <MenuItem icon={<FileText />} onSelect={() => router.push("/documents")}>Documents</MenuItem>
             <MenuSeparator />
             <MenuItem icon={<LogOut />} onSelect={() => authClient.signOut().then(() => router.push("/"))}>Sign out</MenuItem>
           </MenuContent>
