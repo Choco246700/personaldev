@@ -1,3 +1,4 @@
+import { currencyCode } from "./money";
 import { z } from "zod";
 
 /**
@@ -312,6 +313,8 @@ export const preferencesInput = z.object({
   location: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).nullable(),
   /** Languages the account's documents are usually in, for OCR. */
   documentLanguages,
+  /** The account's currency (ISO 4217). Null until the app has guessed it from the browser's region. */
+  currency: currencyCode.nullable(),
 });
 export type Preferences = z.infer<typeof preferencesInput>;
 export const preferencesPatch = preferencesInput.partial();
@@ -332,6 +335,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   weekStartsOn: 1,
   location: null,
   documentLanguages: ["eng"],
+  currency: null,
 };
 
 // ── Plan acceptance ─────────────────────────────────────────────────────

@@ -10,7 +10,10 @@ import type {
   DocumentDetailDTO,
   ExpiringDocumentDTO,
   EventDTO,
+  BillDTO,
   GoalDetailDTO,
+  MoneySummaryDTO,
+  TransactionDTO,
   GoalDTO,
   HabitDTO,
   NoteDTO,
@@ -43,6 +46,10 @@ export const keys = {
   goals: ["goals"] as const,
   goalList: (status: string) => ["goals", "list", status] as const,
   goal: (id: string) => ["goals", "one", id] as const,
+  money: ["money"] as const,
+  summary: (month: string) => ["money", "summary", month] as const,
+  transactions: (month: string, q: string) => ["money", "transactions", month, q] as const,
+  bills: (closed: boolean) => ["money", "bills", closed] as const,
 };
 
 const onError = (e: unknown) => toast.error(e instanceof ApiError ? e.message : "Something went wrong.");
@@ -535,6 +542,95 @@ export function useGoalPart(goalId: string) {
       qc.setQueryData(keys.goal(g.id), g);
       qc.invalidateQueries({ queryKey: ["goals", "list"] });
     },
+    onError,
+  });
+}
+
+// ── Money ────────────────────────────────────────────────────────────────
+/** Any money change can move the totals, the lists and the bill reminders. */
+function invalidateMoney(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: keys.money });
+  qc.invalidateQueries({ queryKey: keys.reminders });
+}
+
+export function useMoneySummary(month: string) {
+  return useQuery<MoneySummaryDTO>({
+    queryKey: keys.summary(month),
+    queryFn: ({ signal }) => api<{ summary: MoneySummaryDTO }>(`/money/summary?month=${month}`, { signal }).then((r) => r.summary),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useTransactions(month: string, q = "") {
+  const params = new URLSearchParams({ month });
+  if (q.trim()) params.set("q", q.trim());
+  return useQuery<TransactionDTO[]>({
+    queryKey: keys.transactions(month, q.trim()),
+    queryFn: ({ signal }) => api<{ transactions: TransactionDTO[] }>(`/money/transactions?${params}`, { signal }).then((r) => r.transactions),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useSaveTransaction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: string; body: Record<string, unknown> }) =>
+      api<{ transaction: TransactionDTO }>(id ? `/money/transactions/${id}` : "/money/transactions", { method: id ? "PATCH" : "POST", body }).then((r) => r.transaction),
+    onSuccess: () => invalidateMoney(qc),
+    onError,
+  });
+}
+
+export function useDeleteTransaction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/money/transactions/${id}`, { method: "DELETE" }),
+    onSuccess: () => invalidateMoney(qc),
+    onError,
+  });
+}
+
+export function useSetBudget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { category: string; amount: number | null }) => api("/money/budgets", { method: "PUT", body }),
+    onSuccess: () => invalidateMoney(qc),
+    onError,
+  });
+}
+
+export function useBills(closed = false) {
+  return useQuery<BillDTO[]>({
+    queryKey: keys.bills(closed),
+    queryFn: ({ signal }) => api<{ bills: BillDTO[] }>(`/money/bills${closed ? "?closed=1" : ""}`, { signal }).then((r) => r.bills),
+  });
+}
+
+export function useSaveBill() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: string; body: Record<string, unknown> }) =>
+      api<{ bill: BillDTO }>(id ? `/money/bills/${id}` : "/money/bills", { method: id ? "PATCH" : "POST", body }).then((r) => r.bill),
+    onSuccess: () => invalidateMoney(qc),
+    onError,
+  });
+}
+
+export function useDeleteBill() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/money/bills/${id}`, { method: "DELETE" }),
+    onSuccess: () => invalidateMoney(qc),
+    onError,
+  });
+}
+
+export function usePayBill() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, amount, paidOn }: { id: string; amount?: number; paidOn?: string }) =>
+      api<{ bill: BillDTO; transaction: TransactionDTO }>(`/money/bills/${id}/pay`, { body: { amount, paidOn } }),
+    onSuccess: () => invalidateMoney(qc),
     onError,
   });
 }

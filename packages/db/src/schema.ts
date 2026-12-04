@@ -1,5 +1,6 @@
 import { relations, sql, type SQL } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   customType,
   date,
@@ -234,11 +235,13 @@ export const reminders = pgTable(
     documentId: uuid().references((): any => documents.id, { onDelete: "cascade" }),
     /** A habit's nudge: skipped on days the habit is already done. */
     habitId: uuid().references((): any => habits.id, { onDelete: "cascade" }),
+    /** A bill's due-date reminder: replaced when the bill is paid. */
+    billId: uuid().references((): any => bills.id, { onDelete: "cascade" }),
     firedAt: ts(),
     snoozeCount: integer().notNull().default(0),
     ...timestamps,
   },
-  (t) => [index().on(t.userId, t.status, t.remindAt), index().on(t.taskId), index().on(t.eventId), index().on(t.documentId), index().on(t.habitId)],
+  (t) => [index().on(t.userId, t.status, t.remindAt), index().on(t.taskId), index().on(t.eventId), index().on(t.documentId), index().on(t.habitId), index().on(t.billId)],
 );
 
 export const notes = pgTable(
@@ -494,6 +497,70 @@ export const eventsRelations = relations(events, ({ one }) => ({
   area: one(areas, { fields: [events.areaId], references: [areas.id] }),
 }));
 
+// ── Money ───────────────────────────────────────────────────────────────
+/** Amounts are integers in the currency's smallest unit (pesewas, cents). */
+const minor = () => bigint({ mode: "number" });
+export const moneyKind = pgEnum("money_kind", ["expense", "income"]);
+
+export const bills = pgTable(
+  "bills",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    title: text().notNull(),
+    /** Null when it varies, like electricity. */
+    amountMinor: minor(),
+    currency: text().notNull(),
+    category: text().notNull().default("utilities"),
+    /** The next time it's due. */
+    dueOn: date({ mode: "string" }).notNull(),
+    /** The due date repeats are counted from (a bill due on the 31st stays on the 31st where the month has one). */
+    anchorOn: date({ mode: "string" }).notNull(),
+    recurrence: text(),
+    remindDaysBefore: integer(),
+    areaId: uuid().references(() => areas.id, { onDelete: "set null" }),
+    notes: text(),
+    lastPaidOn: date({ mode: "string" }),
+    /** Set when a one-off bill is paid, or the bill is stopped. */
+    closedAt: ts(),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId, t.dueOn)],
+);
+
+export const transactions = pgTable(
+  "transactions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    kind: moneyKind().notNull(),
+    amountMinor: minor().notNull(),
+    currency: text().notNull(),
+    category: text().notNull(),
+    title: text().notNull(),
+    note: text(),
+    occurredOn: date({ mode: "string" }).notNull(),
+    areaId: uuid().references(() => areas.id, { onDelete: "set null" }),
+    billId: uuid().references(() => bills.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId, t.occurredOn), index().on(t.billId)],
+);
+
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    category: text().notNull(),
+    /** A monthly limit. */
+    amountMinor: minor().notNull(),
+    currency: text().notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex().on(t.userId, t.category, t.currency)],
+);
+
 export type Task = typeof tasks.$inferSelect;
 export type Event = typeof events.$inferSelect;
 export type Reminder = typeof reminders.$inferSelect;
@@ -504,5 +571,8 @@ export type Goal = typeof goals.$inferSelect;
 export type GoalMilestone = typeof goalMilestones.$inferSelect;
 export type GoalEntry = typeof goalEntries.$inferSelect;
 export type Habit = typeof habits.$inferSelect;
+export type Bill = typeof bills.$inferSelect;
+export type Transaction = typeof transactions.$inferSelect;
+export type Budget = typeof budgets.$inferSelect;
 export type OutboxEmail = typeof emailOutbox.$inferSelect;
 export type User = typeof user.$inferSelect;

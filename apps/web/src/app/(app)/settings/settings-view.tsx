@@ -1,5 +1,6 @@
 "use client";
 
+import { COMMON_CURRENCIES } from "@lifepilot/core/money";
 import type { OcrLanguage, Preferences, SkyMode } from "@lifepilot/core/schemas";
 import { skyAt } from "@lifepilot/core/sky";
 import { coarsePlace } from "@lifepilot/core/sun";
@@ -27,6 +28,7 @@ const SECTIONS = [
   ["sky", "Sky"],
   ["notifications", "Notifications"],
   ["documents", "Documents"],
+  ["money", "Money"],
   ["areas", "Areas"],
   ["security", "Sign-in & security"],
   ["data", "Your data"],
@@ -66,6 +68,7 @@ export function SettingsView({ user }: { user: SettingsUser }) {
             <SkySection />
             <Notifications prefs={prefs} user={user} />
             <DocumentsSection prefs={prefs} />
+            <MoneySection prefs={prefs} />
           </>
         ) : (
           <div className="mt-10 h-64 animate-pulse rounded-[16px] bg-well" />
@@ -313,6 +316,46 @@ function DocumentsSection({ prefs }: { prefs: Preferences }) {
       description="The languages your documents are usually written in. Scans and photos are read in these; a document in another language can be read again in its own from its panel."
     >
       <LanguagePicker label="Document languages" value={prefs.documentLanguages} onChange={(next) => update.mutate({ documentLanguages: next as OcrLanguage[] })} />
+    </Section>
+  );
+}
+
+/** Every currency the browser knows, common ones first, named in the reader's language. */
+function currencyOptions() {
+  const all = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("currency") ?? [...COMMON_CURRENCIES];
+  const names = new Intl.DisplayNames(undefined, { type: "currency" });
+  const label = (c: string) => `${names.of(c) ?? c} (${c})`;
+  const common = COMMON_CURRENCIES.filter((c) => all.includes(c)).map((c) => ({ code: c, label: label(c) }));
+  const rest = all.filter((c) => !(COMMON_CURRENCIES as readonly string[]).includes(c)).map((c) => ({ code: c, label: label(c) })).sort((a, b) => a.label.localeCompare(b.label));
+  return { common, rest };
+}
+
+function MoneySection({ prefs }: { prefs: Preferences }) {
+  const update = useUpdatePreferences();
+  const { common, rest } = useMemo(currencyOptions, []);
+  return (
+    <Section id="money" title="Money" description="New spending, income, budgets and bills are written down in this currency. Changing it doesn't convert what you've already entered: those keep their own currency.">
+      <Field label="Currency" className="max-w-sm">
+        {(p) => (
+          <Select {...p} value={prefs.currency ?? ""} onChange={(e) => update.mutate({ currency: e.target.value }, { onSuccess: () => toast.success("Currency saved") })}>
+            {prefs.currency ? null : <option value="">Choose a currency</option>}
+            <optgroup label="Common">
+              {common.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="All currencies">
+              {rest.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </optgroup>
+          </Select>
+        )}
+      </Field>
     </Section>
   );
 }

@@ -243,7 +243,7 @@ export function FlightPath({ dayStart, dayEnd, now, waypoints, onSelect, animate
               onClick={() => onSelect?.(it)}
               tabIndex={onSelect ? 0 : -1}
               className={cn(
-                "group absolute flex max-w-[150px] flex-col rounded-lg px-1.5 py-0.5 text-left transition-colors hover:bg-well focus-visible:bg-well",
+                "group absolute flex max-w-37.5 flex-col rounded-lg px-1.5 py-0.5 text-left transition-colors hover:bg-well focus-visible:bg-well",
                 compact && !next && level > 0 && "max-sm:hidden",
                 past(it) && "opacity-55",
               )}

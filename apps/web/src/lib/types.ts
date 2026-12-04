@@ -1,6 +1,6 @@
 import type { HabitSchedule, HabitStats } from "@lifepilot/core/habits";
 import type { DocumentFinding, FindingKind } from "@lifepilot/core/schemas";
-import type { Area, Document as DocumentRow, Goal, GoalEntry, GoalMilestone, Habit, Note, Reminder, Task, Event as EventRow } from "@lifepilot/db/schema";
+import type { Area, Bill, Document as DocumentRow, Goal, GoalEntry, GoalMilestone, Habit, Note, Reminder, Task, Transaction, Event as EventRow } from "@lifepilot/db/schema";
 import type { Wire } from "./api";
 
 export type TaskDTO = Wire<Omit<Task, "search">> & { subtasks: Wire<Omit<Task, "search">>[] };
@@ -80,3 +80,21 @@ export type GoalDetailDTO = GoalDTO & {
   entries: Wire<GoalEntry>[];
   habits: HabitDTO[];
 };
+
+export type TransactionDTO = Wire<Transaction>;
+export type BillDTO = Wire<Bill>;
+export interface MoneySummaryDTO {
+  month: string;
+  currency: string;
+  today: string;
+  income: number;
+  spent: number;
+  previousSpent: number;
+  categories: { category: string; spent: number; budget: number | null }[];
+  /** The month's budgets added up, and what's been spent in those categories. */
+  budget: number;
+  budgetedSpent: number;
+  /** `budgeted`: the part of the day's spending in categories with a budget. */
+  days: { day: string; spent: number; budgeted: number }[];
+  others: { currency: string; income: number; spent: number }[];
+}

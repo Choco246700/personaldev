@@ -7,6 +7,7 @@ import { storage } from "../storage";
 import { documentsForExport } from "./documents";
 import { goalsForExport } from "./goals";
 import { habitsForExport } from "./habits";
+import { moneyForExport } from "./money";
 
 export async function audit(userId: string | null, action: string, meta: { ipAddress: string | null; userAgent: string | null }, detail?: unknown) {
   await db.insert(auditLog).values({ userId, action, detail: detail ?? null, ...meta });
@@ -15,7 +16,7 @@ export async function audit(userId: string | null, action: string, meta: { ipAdd
 /** Everything LifePilot stores about the user, in a portable JSON document. */
 export async function exportAccount(userId: string) {
   const strip = <T extends { search?: unknown }>(rows: T[]) => rows.map(({ search: _s, ...r }) => r);
-  const [u, prefs, a, t, e, r, n, d, log, g, h] = await Promise.all([
+  const [u, prefs, a, t, e, r, n, d, log, g, h, money] = await Promise.all([
     db.select({ id: user.id, name: user.name, email: user.email, createdAt: user.createdAt }).from(user).where(eq(user.id, userId)),
     db.select().from(preferences).where(eq(preferences.userId, userId)),
     db.select().from(areas).where(eq(areas.userId, userId)),
@@ -27,6 +28,7 @@ export async function exportAccount(userId: string) {
     db.select().from(auditLog).where(eq(auditLog.userId, userId)),
     goalsForExport(userId),
     habitsForExport(userId),
+    moneyForExport(userId),
   ]);
   return {
     format: "lifepilot-export",
@@ -41,6 +43,7 @@ export async function exportAccount(userId: string) {
     notes: strip(n),
     goals: g,
     habits: h,
+    money,
     documents: d.map(({ search: _s, storageKey: _k, thumbKey: _t, lockedAt: _l, attempts: _a, ...doc }, i) => ({ ...doc, file: archivePath(i, doc.fileName) })),
     auditLog: log,
   };

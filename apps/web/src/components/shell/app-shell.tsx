@@ -1,7 +1,8 @@
 "use client";
 
+import { guessCurrency } from "@lifepilot/core/money";
 import type { SkyMode } from "@lifepilot/core/schemas";
-import { Bell, CalendarDays, CheckCircle2, FileText, LogOut, Moon, NotebookPen, Plus, Search, Settings, Sun, SunMoon, Target } from "lucide-react";
+import { Bell, CalendarDays, CheckCircle2, FileText, LogOut, Moon, NotebookPen, Plus, Search, Settings, Sun, SunMoon, Target, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -27,6 +28,7 @@ const NAV = [
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/reminders", label: "Reminders", icon: Bell },
   { href: "/goals", label: "Goals", icon: Target },
+  { href: "/money", label: "Money", icon: Wallet },
   { href: "/notes", label: "Notes", icon: NotebookPen },
   { href: "/documents", label: "Documents", icon: FileText },
 ] as const;
@@ -50,6 +52,15 @@ function ShellInner({ user, children }: { user: ShellUser; children: React.React
   const { openCapture, setSearchOpen } = useUI();
   const { data: prefs } = usePreferences();
   const { setMode, setPlace } = useSky();
+  const savePrefs = useUpdatePreferences();
+
+  // A new account starts in the currency of the browser's region; Settings can change it.
+  const needsCurrency = prefs !== undefined && prefs.currency === null;
+  useEffect(() => {
+    if (!needsCurrency) return;
+    savePrefs.mutate({ currency: guessCurrency({ languages: navigator.languages, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsCurrency]);
 
   // The account's sky preference wins over the device's.
   useEffect(() => {

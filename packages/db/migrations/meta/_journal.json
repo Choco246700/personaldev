@@ -36,6 +36,13 @@
       "when": 1796390625313,
       "tag": "0004_goals_habits",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796394763519,
+      "tag": "0005_money",
+      "breakpoints": true
     }
   ]
 }

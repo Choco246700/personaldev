@@ -7,3 +7,4 @@ export * from "./habits";
 export * from "./recurrence";
 export * from "./time";
 export * from "./documents";
+export * from "./money";

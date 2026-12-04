@@ -2,7 +2,7 @@
 
 import { scoreTask } from "@lifepilot/core/planner";
 import { addDays, format, isSameDay, startOfDay } from "date-fns";
-import { ArrowUpRight, Bell, CalendarDays, FileClock, Inbox, Play, Plus, Repeat2, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, Bell, CalendarDays, FileClock, Inbox, Play, Plus, Receipt, Repeat2, Sparkles, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { HabitCheck, streakLabel, todayString } from "@/components/goals/habits";
@@ -16,9 +16,10 @@ import { TaskCheck } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { dueLabel, greeting, timeLabel } from "@/lib/dates";
 import { useMounted } from "@/lib/use-mounted";
-import { useAreas, useEvents, useExpiringDocuments, useHabits, usePreferences, useReminders, useTasks, useUpdateTask } from "@/lib/queries";
+import { useAreas, useBills, useEvents, useExpiringDocuments, useHabits, usePreferences, useReminders, useTasks, useUpdateTask } from "@/lib/queries";
 import type { HabitDTO, OccurrenceDTO, TaskDTO } from "@/lib/types";
-import { isDueOn } from "@lifepilot/core/habits";
+import { daysBetween, isDueOn } from "@lifepilot/core/habits";
+import { dueLabel as billDue } from "@/components/money/bills-budgets";
 
 function useNow(intervalMs = 60_000) {
   const [now, setNow] = useState(() => new Date());
@@ -133,6 +134,10 @@ function TodayLive({ firstName }: { firstName: string }) {
   const slipping = open.filter((t) => t.postponeCount >= 2);
   const { data: expiringAll } = useExpiringDocuments();
   const expiring = (expiringAll ?? []).filter((d) => d.daysLeft <= 60);
+  const { data: allBills } = useBills();
+  const todayStr = format(today, "yyyy-MM-dd");
+  const billsDue = (allBills ?? []).filter((b) => daysBetween(todayStr, b.dueOn) <= 3);
+  const billOverdue = billsDue.some((b) => b.dueOn < todayStr);
 
   const summary = (() => {
     if (loadingTasks) return " ";
@@ -321,13 +326,26 @@ function TodayLive({ firstName }: { firstName: string }) {
                 }
               />
               <Nudge
+                show={billsDue.length > 0}
+                icon={<Receipt />}
+                tone={billOverdue ? "danger" : "warn"}
+                href="/money"
+                text={
+                  billsDue.length === 1
+                    ? `${billsDue[0]!.title}: ${billDue(billsDue[0]!.dueOn, todayStr).text.toLowerCase()}`
+                    : billOverdue
+                      ? `${billsDue.length} bills need paying, some overdue`
+                      : `${billsDue.length} bills are due in the next few days`
+                }
+              />
+              <Nudge
                 show={(inbox?.length ?? 0) > 0}
                 icon={<Inbox />}
                 tone="neutral"
                 href="/tasks?view=inbox"
                 text={`${inbox?.length} ${inbox?.length === 1 ? "item" : "items"} in your inbox still need a day or a home`}
               />
-              {!firedReminders.length && !overdue.length && !slipping.length && !inbox?.length && !expiring.length ? (
+              {!firedReminders.length && !overdue.length && !slipping.length && !inbox?.length && !expiring.length && !billsDue.length ? (
                 <li className="px-3 pb-2 text-sm text-fg-muted">Nothing’s slipping. Inbox empty, nothing overdue.</li>
               ) : null}
             </ul>

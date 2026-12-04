@@ -145,6 +145,7 @@ export async function fireDueReminders(userId: string, tz: string, now = new Dat
           eventId: r.eventId,
           documentId: r.documentId,
           habitId: r.habitId,
+          billId: r.billId,
         });
       }
     }
