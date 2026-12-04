@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { HabitCheck, streakLabel, todayString } from "@/components/goals/habits";
 import { PlanDialog } from "@/components/planner/plan-dialog";
 import { useUI } from "@/components/shell/ui-context";
+import { Clock } from "@/components/clock";
 import { FlightPath, type Waypoint } from "@/components/sky/flight-path";
 import { useSky } from "@/components/sky/sky-provider";
 import { TaskRow } from "@/components/tasks/task-row";
@@ -157,6 +158,8 @@ function TodayLive({ firstName }: { firstName: string }) {
             <p className="text-[14px] text-fg-muted">
               {format(now, "EEEE d MMMM")}
               <span className="text-fg-faint">, {sky.phaseLabel.toLowerCase()}</span>
+              <span className="text-fg-faint"> · </span>
+              <Clock secondsClassName="text-fg-faint opacity-100" />
             </p>
             <h1 id="today-greeting" className="mt-1.5 font-display text-display-lg text-balance">
               {greeting(now)}, {firstName}.
