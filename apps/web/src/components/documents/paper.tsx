@@ -1,8 +1,9 @@
 "use client";
 
-import { FileText, ImageIcon, TriangleAlert } from "lucide-react";
+import { FileText, ImageIcon, TriangleAlert, Users } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
+import { useAddedBy } from "@/lib/queries";
 import type { DocumentDTO } from "@/lib/types";
 
 export const fileUrl = (d: Pick<DocumentDTO, "id">, opts: { preview?: boolean; download?: boolean; v?: string | null } = {}) => {
@@ -32,6 +33,7 @@ export function Paper({ doc, className, children }: { doc: DocumentDTO; classNam
   const reading = isReading(doc);
   // Pages fill the sheet from the top; landscape scans (cards, receipts photographed sideways) are shown whole.
   const [landscape, setLandscape] = useState(false);
+  const sharedBy = useAddedBy()(doc.userId);
   return (
     <div
       className={cn(
@@ -74,6 +76,12 @@ export function Paper({ doc, className, children }: { doc: DocumentDTO; classNam
         <div className="absolute inset-x-2 top-2 flex items-center gap-1.5 rounded-full bg-[#FFF1EC] px-2 py-1 text-[11px] font-medium text-[#B4361C] shadow-sm">
           <TriangleAlert className="size-3 shrink-0" />
           Couldn’t read
+        </div>
+      ) : null}
+      {doc.householdId ? (
+        <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-[#1B2240]/75 px-2 py-1 text-[10.5px] font-medium text-white shadow-sm backdrop-blur-sm">
+          <Users className="size-3 shrink-0" />
+          {sharedBy ? `From ${sharedBy}` : "Shared"}
         </div>
       ) : null}
       {children}

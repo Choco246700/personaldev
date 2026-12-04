@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { AreaOptions } from "@/components/household/area-options";
 import { useAreas, usePreferences } from "@/lib/queries";
 import { CaptureInput } from "./capture-input";
 import { CapturePreview, resolveWhen, unanswered, type Resolution } from "./capture-preview";
@@ -79,7 +80,7 @@ export function CaptureDialog() {
       let openId: string | null = null;
       if (kind === "note") {
         const body = text.replace(/^\s*(note|idea|thought)\s*:\s*/i, "").trim();
-        const { note } = await api<{ note: { id: string } }>("/notes", { body: { title: "", body, tags: result.tags } });
+        const { note } = await api<{ note: { id: string } }>("/notes", { body: { title: "", body, tags: result.tags, areaId: areaId || null } });
         undo = () => api(`/notes/${note.id}`, { method: "DELETE" });
         label = "Note saved";
       } else if (kind === "event") {
@@ -184,19 +185,14 @@ export function CaptureDialog() {
                 kind={kind}
                 onKind={setKindOverride}
                 extra={
-                  kind !== "note" && areas?.length ? (
+                  areas?.length ? (
                     <select
                       aria-label="Area"
                       value={areaId}
                       onChange={(e) => setAreaId(e.target.value)}
                       className="h-6 rounded-full bg-well px-2 text-xs font-medium text-fg-muted outline-none"
                     >
-                      <option value="">No area</option>
-                      {areas.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
+                      <AreaOptions areas={areas} />
                     </select>
                   ) : null
                 }

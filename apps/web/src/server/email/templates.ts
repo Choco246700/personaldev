@@ -175,3 +175,35 @@ You're getting this because email reminders are on and LifePilot wasn't open. Tu
     }),
   };
 }
+
+/**
+ * An invitation to a household. It goes to an address that may not have an
+ * account yet, so it covers both: sign in and accept, or sign up with this
+ * address first. The invitation is accepted inside the app, not by the link.
+ */
+export function householdInviteEmail({ inviter, household, email, appUrl }: { inviter: string; household: string; email: string; appUrl: string }): RenderedEmail {
+  const open = `${appUrl}/settings#household`;
+  const signUp = `${appUrl}/sign-up`;
+  return {
+    subject: `${inviter} invited you to “${household}” on LifePilot`,
+    text: `${inviter} invited you to join their household, “${household}”, on LifePilot.
+
+Members share the areas they choose (with their tasks, events, notes and bills) and any documents they pick. Everything else stays private.
+
+Already use LifePilot? Sign in and accept under Settings, Household: ${open}
+New to it? Create an account with this address (${email}) and the invitation will be waiting: ${signUp}
+
+The invitation lasts 14 days. If you weren't expecting it, ignore this email.
+
+LifePilot`,
+    html: layout({
+      preheader: `Join ${household} to share tasks, events, notes, bills and documents.`,
+      heading: `Join “${household}”`,
+      body:
+        p(`${esc(inviter)} invited you to join their household on LifePilot. Members share the areas they choose, with their tasks, events, notes and bills, and any documents they pick. Everything else stays private.`) +
+        p(`New to LifePilot? <a href="${esc(signUp)}" style="color:${ACCENT}">Create an account</a> with this address (${esc(email)}) and the invitation will be waiting.`),
+      button: { label: "Open the invitation", url: open },
+      footer: `The invitation lasts 14 days. If you weren’t expecting it, ignore this email.`,
+    }),
+  };
+}

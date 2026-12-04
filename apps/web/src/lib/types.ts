@@ -7,7 +7,31 @@ export type TaskDTO = Wire<Omit<Task, "search">> & { subtasks: Wire<Omit<Task, "
 export type SubtaskDTO = Wire<Omit<Task, "search">>;
 export type NoteDTO = Wire<Omit<Note, "search">>;
 export type ReminderDTO = Wire<Reminder>;
-export type AreaDTO = Wire<Area>;
+/** `mine` is false for an area another member shares with the user. */
+export type AreaDTO = Wire<Area> & { mine: boolean; ownerName: string | null };
+
+export interface HouseholdMemberDTO {
+  userId: string;
+  name: string;
+  email: string;
+  role: "owner" | "member";
+  joinedAt: string;
+}
+export interface HouseholdDTO {
+  you: string;
+  household: {
+    id: string;
+    name: string;
+    role: "owner" | "member";
+    members: HouseholdMemberDTO[];
+    /** Invitations sent, shown to the owner only. */
+    invites: { id: string; email: string; createdAt: string; expiresAt: string }[];
+    sharedAreas: number;
+    sharedDocuments: number;
+  } | null;
+  /** Invitations addressed to the user. */
+  invitations: { id: string; householdId: string; household: string; invitedBy: string | null; expiresAt: string }[];
+}
 export type EventDTO = Wire<EventRow> & { remindMinutesBefore?: number | null };
 export type OccurrenceDTO = Wire<EventRow> & {
   occurrenceId: string;

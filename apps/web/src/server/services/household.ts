@@ -1,0 +1,328 @@
+import "server-only";
+import { householdInviteInput, householdNameInput } from "@lifepilot/core/schemas";
+import {
+  areas,
+  bills,
+  documents,
+  emailOutbox,
+  events,
+  householdInvites,
+  householdMembers,
+  households,
+  notes,
+  reminders,
+  tasks,
+  transactions,
+  user,
+} from "@lifepilot/db";
+import { and, asc, eq, gt, inArray, isNotNull, ne, or, sql, type AnyColumn } from "drizzle-orm";
+import { householdOf } from "../access";
+import { db } from "../db";
+import { appUrl, enqueueEmail } from "../email/outbox";
+import { householdInviteEmail } from "../email/templates";
+import { HttpError, notFound } from "../http";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Members, counting invitations still open. Small on purpose: it's a family, not a team. */
+export const MAX_HOUSEHOLD = 8;
+const INVITE_DAYS = 14;
+/** An invitation can be sent again after this long, so a mistyped click doesn't email twice. */
+const RESEND_AFTER_MS = 10 * 60_000;
+const INVITES_PER_HOUR = 10;
+
+const normalEmail = (e: string) => e.trim().toLowerCase();
+
+async function me(userId: string) {
+  const [u] = await db.select({ id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified }).from(user).where(eq(user.id, userId));
+  if (!u) throw new HttpError(401, "unauthorized", "Sign in to continue.");
+  return u;
+}
+
+async function requireOwner(userId: string) {
+  const m = await householdOf(userId);
+  if (!m) throw new HttpError(409, "no_household", "You're not in a household.");
+  if (m.role !== "owner") throw new HttpError(403, "not_owner", "Only the household's owner can do that.");
+  return m;
+}
+
+/**
+ * The user's household (members, and invitations sent if they own it), and
+ * any invitations addressed to them.
+ */
+export async function getHousehold(userId: string) {
+  const u = await me(userId);
+  const now = new Date();
+  const invitations = await db
+    .select({ id: householdInvites.id, householdId: households.id, household: households.name, invitedBy: user.name, expiresAt: householdInvites.expiresAt })
+    .from(householdInvites)
+    .innerJoin(households, eq(households.id, householdInvites.householdId))
+    .leftJoin(user, eq(user.id, householdInvites.invitedBy))
+    .where(and(eq(householdInvites.email, normalEmail(u.email)), gt(householdInvites.expiresAt, now)))
+    .orderBy(asc(householdInvites.createdAt));
+
+  const m = await householdOf(userId);
+  if (!m) return { you: userId, household: null, invitations };
+
+  const [h] = await db.select().from(households).where(eq(households.id, m.householdId));
+  const members = await db
+    .select({ userId: user.id, name: user.name, email: user.email, role: householdMembers.role, joinedAt: householdMembers.joinedAt })
+    .from(householdMembers)
+    .innerJoin(user, eq(user.id, householdMembers.userId))
+    .where(eq(householdMembers.householdId, m.householdId))
+    .orderBy(asc(householdMembers.joinedAt));
+  const invites =
+    m.role === "owner"
+      ? await db
+          .select({ id: householdInvites.id, email: householdInvites.email, createdAt: householdInvites.createdAt, expiresAt: householdInvites.expiresAt })
+          .from(householdInvites)
+          .where(and(eq(householdInvites.householdId, m.householdId), gt(householdInvites.expiresAt, now)))
+          .orderBy(asc(householdInvites.createdAt))
+      : [];
+  const count = sql<number>`count(*)`.mapWith(Number);
+  const [[sharedAreas], [sharedDocs]] = await Promise.all([
+    db.select({ n: count }).from(areas).where(eq(areas.householdId, m.householdId)),
+    db.select({ n: count }).from(documents).where(eq(documents.householdId, m.householdId)),
+  ]);
+
+  return {
+    /** The caller's id, so the app can tell their things from what others added. */
+    you: userId,
+    household: { id: h!.id, name: h!.name, role: m.role, members, invites, sharedAreas: sharedAreas?.n ?? 0, sharedDocuments: sharedDocs?.n ?? 0 },
+    invitations,
+  };
+}
+
+export async function createHousehold(userId: string, raw: unknown) {
+  const { name } = householdNameInput.parse(raw);
+  if (await householdOf(userId)) throw new HttpError(409, "already_member", "You're already in a household. Leave it first to start another.");
+  try {
+    await db.transaction(async (tx) => {
+      const [h] = await tx.insert(households).values({ name }).returning();
+      await tx.insert(householdMembers).values({ householdId: h!.id, userId, role: "owner" });
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") throw new HttpError(409, "already_member", "You're already in a household.");
+    throw e;
+  }
+  return getHousehold(userId);
+}
+
+export async function renameHousehold(userId: string, raw: unknown) {
+  const { name } = householdNameInput.parse(raw);
+  const m = await requireOwner(userId);
+  await db.update(households).set({ name }).where(eq(households.id, m.householdId));
+  return getHousehold(userId);
+}
+
+/**
+ * Invites someone by email. The answer is the same whether or not the
+ * address has an account, so inviting can't be used to find out who does.
+ */
+export async function inviteMember(userId: string, raw: unknown) {
+  const email = normalEmail(householdInviteInput.parse(raw).email);
+  const m = await requireOwner(userId);
+  const inviter = await me(userId);
+  if (email === normalEmail(inviter.email)) throw new HttpError(422, "invalid", "That's your own address.");
+
+  const [member] = await db
+    .select({ id: user.id })
+    .from(householdMembers)
+    .innerJoin(user, eq(user.id, householdMembers.userId))
+    .where(and(eq(householdMembers.householdId, m.householdId), sql`lower(${user.email}) = ${email}`));
+  if (member) throw new HttpError(409, "already_member", "They're already in your household.");
+
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + INVITE_DAYS * 86_400_000);
+  const [existing] = await db
+    .select()
+    .from(householdInvites)
+    .where(and(eq(householdInvites.householdId, m.householdId), eq(householdInvites.email, email)));
+  if (existing && existing.expiresAt > now && now.getTime() - existing.createdAt.getTime() < RESEND_AFTER_MS) {
+    throw new HttpError(409, "invited", "You've just invited them. Give the email a few minutes to arrive.");
+  }
+
+  // Inviting and cancelling in a loop mustn't turn into a way to email someone over and over.
+  const [{ sent } = { sent: 0 }] = await db
+    .select({ sent: sql<number>`count(*)`.mapWith(Number) })
+    .from(emailOutbox)
+    .where(and(eq(emailOutbox.userId, userId), eq(emailOutbox.kind, "household_invite"), gt(emailOutbox.createdAt, new Date(now.getTime() - 3_600_000))));
+  if (sent >= INVITES_PER_HOUR) throw new HttpError(429, "slow_down", "That's a lot of invitations for one hour. Try again later.");
+
+  const [h] = await db.select({ name: households.name }).from(households).where(eq(households.id, m.householdId));
+  await db.transaction(async (tx) => {
+    // Count with the household locked, so two invites at once can't pass the limit together.
+    await tx.execute(sql`select 1 from ${households} where ${households.id} = ${m.householdId} for update`);
+    const [{ n } = { n: 0 }] = await tx
+      .select({ n: sql<number>`(select count(*) from ${householdMembers} where ${householdMembers.householdId} = ${m.householdId}) + count(*)`.mapWith(Number) })
+      .from(householdInvites)
+      .where(and(eq(householdInvites.householdId, m.householdId), gt(householdInvites.expiresAt, now), ne(householdInvites.email, email)));
+    if (n >= MAX_HOUSEHOLD) throw new HttpError(409, "full", `A household can have up to ${MAX_HOUSEHOLD} people, counting open invitations.`);
+
+    await tx
+      .insert(householdInvites)
+      .values({ householdId: m.householdId, email, invitedBy: userId, expiresAt, createdAt: now })
+      .onConflictDoUpdate({ target: [householdInvites.householdId, householdInvites.email], set: { invitedBy: userId, expiresAt, createdAt: now } });
+    await enqueueEmail(
+      { ...householdInviteEmail({ inviter: inviter.name, household: h!.name, email, appUrl: appUrl() }), to: email, kind: "household_invite", userId },
+      tx,
+    );
+  });
+  return getHousehold(userId);
+}
+
+export async function cancelInvite(userId: string, inviteId: string) {
+  const m = await requireOwner(userId);
+  const res = await db
+    .delete(householdInvites)
+    .where(and(eq(householdInvites.id, inviteId), eq(householdInvites.householdId, m.householdId)))
+    .returning({ id: householdInvites.id });
+  if (!res.length) throw notFound("That invitation");
+  return getHousehold(userId);
+}
+
+async function invitationFor(userId: string, inviteId: string) {
+  const u = await me(userId);
+  const [inv] = await db
+    .select()
+    .from(householdInvites)
+    .where(and(eq(householdInvites.id, inviteId), eq(householdInvites.email, normalEmail(u.email)), gt(householdInvites.expiresAt, new Date())));
+  if (!inv) throw notFound("That invitation");
+  return { inv, u };
+}
+
+export async function acceptInvite(userId: string, inviteId: string) {
+  const { inv, u } = await invitationFor(userId, inviteId);
+  // Every account confirms its email before it can sign in; this keeps an unconfirmed one out regardless.
+  if (!u.emailVerified) throw new HttpError(403, "unverified", "Confirm your email address first.");
+  if (await householdOf(userId)) throw new HttpError(409, "already_member", "You're already in a household. Leave it first to join this one.");
+  try {
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from ${households} where ${households.id} = ${inv.householdId} for update`);
+      const [{ n } = { n: 0 }] = await tx
+        .select({ n: sql<number>`count(*)`.mapWith(Number) })
+        .from(householdMembers)
+        .where(eq(householdMembers.householdId, inv.householdId));
+      if (n >= MAX_HOUSEHOLD) throw new HttpError(409, "full", "That household is full.");
+      await tx.insert(householdMembers).values({ householdId: inv.householdId, userId, role: "member" });
+      await tx.delete(householdInvites).where(eq(householdInvites.id, inv.id));
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") throw new HttpError(409, "already_member", "You're already in a household.");
+    throw e;
+  }
+  return getHousehold(userId);
+}
+
+export async function declineInvite(userId: string, inviteId: string) {
+  const { inv } = await invitationFor(userId, inviteId);
+  await db.delete(householdInvites).where(eq(householdInvites.id, inv.id));
+  return getHousehold(userId);
+}
+
+export async function leaveHousehold(userId: string) {
+  const m = await householdOf(userId);
+  if (!m) throw new HttpError(409, "no_household", "You're not in a household.");
+  await db.transaction((tx) => endMembership(tx, m.householdId, userId));
+  return getHousehold(userId);
+}
+
+export async function removeMember(userId: string, memberId: string) {
+  const m = await requireOwner(userId);
+  if (memberId === userId) throw new HttpError(422, "invalid", "To leave the household yourself, use Leave.");
+  const [target] = await db
+    .select()
+    .from(householdMembers)
+    .where(and(eq(householdMembers.householdId, m.householdId), eq(householdMembers.userId, memberId)));
+  if (!target) throw notFound("That member");
+  await db.transaction((tx) => endMembership(tx, m.householdId, memberId));
+  return getHousehold(userId);
+}
+
+/** Leaves the household as part of deleting the account, so shared areas keep what was added to them. */
+export async function leaveBeforeDeletion(userId: string) {
+  const m = await householdOf(userId);
+  if (m) await db.transaction((tx) => endMembership(tx, m.householdId, userId));
+}
+
+/**
+ * Takes someone out of a household:
+ * - their shared areas stop being shared, and what others added to them stays in them (now the owner's);
+ * - what they added to other members' shared areas stays there too;
+ * - their shared documents stop being shared;
+ * - if they owned the household, the longest-standing member takes over, and a household left empty is deleted.
+ */
+async function endMembership(tx: Tx, householdId: string, userId: string) {
+  // One change at a time per household.
+  await tx.execute(sql`select 1 from ${households} where ${households.id} = ${householdId} for update`);
+  const memberRows = await tx.select().from(householdMembers).where(eq(householdMembers.householdId, householdId));
+  const leaving = memberRows.find((r) => r.userId === userId);
+  if (!leaving) return;
+  const others = memberRows.filter((r) => r.userId !== userId);
+
+  const shared = await tx
+    .select({ id: areas.id, userId: areas.userId })
+    .from(areas)
+    .where(eq(areas.householdId, householdId));
+  const theirs = shared.filter((a) => a.userId === userId).map((a) => a.id);
+  const othersAreas = shared.filter((a) => a.userId !== userId).map((a) => a.id);
+
+  await handOver(tx, theirs, others.map((o) => o.userId));
+  await handOver(tx, othersAreas, [userId]);
+  if (theirs.length) await tx.update(areas).set({ householdId: null }).where(inArray(areas.id, theirs));
+  await tx.update(documents).set({ householdId: null }).where(and(eq(documents.userId, userId), eq(documents.householdId, householdId)));
+  await tx.delete(householdMembers).where(and(eq(householdMembers.householdId, householdId), eq(householdMembers.userId, userId)));
+
+  if (!others.length) {
+    await tx.delete(households).where(eq(households.id, householdId));
+  } else if (leaving.role === "owner") {
+    const next = [...others].sort((a, b) => a.joinedAt.getTime() - b.joinedAt.getTime())[0]!;
+    await tx.update(householdMembers).set({ role: "owner" }).where(and(eq(householdMembers.householdId, householdId), eq(householdMembers.userId, next.userId)));
+  }
+}
+
+/**
+ * `losing` are about to lose access to `areaIds`. What they added there is
+ * handed to each area's owner so the area stays whole; a bill's reminder
+ * goes with the bill. Their own reminders on things in those areas, and the
+ * area on their private spending, are removed, since they'd point at
+ * something they can no longer open.
+ */
+export async function handOver(tx: Tx, areaIds: string[], losing: string[]) {
+  if (!areaIds.length || !losing.length) return;
+  const areaOwner = (col: AnyColumn) => sql`(select ${areas.userId} from ${areas} where ${areas.id} = ${col})`;
+  const scope = (t: { areaId: AnyColumn; userId: AnyColumn }) => and(inArray(t.areaId, areaIds), inArray(t.userId, losing));
+
+  // A goal is private, so a handed-over task stops counting towards the old owner's goal.
+  await tx.update(tasks).set({ userId: areaOwner(tasks.areaId), goalId: null }).where(scope(tasks));
+  await tx.update(events).set({ userId: areaOwner(events.areaId) }).where(scope(events));
+  await tx.update(notes).set({ userId: areaOwner(notes.areaId) }).where(scope(notes));
+  await tx.update(bills).set({ userId: areaOwner(bills.areaId) }).where(scope(bills));
+
+  const billIds = tx.select({ id: bills.id }).from(bills).where(inArray(bills.areaId, areaIds));
+  await tx
+    .update(reminders)
+    .set({ userId: sql`(select ${bills.userId} from ${bills} where ${bills.id} = ${reminders.billId})` })
+    .where(and(inArray(reminders.userId, losing), isNotNull(reminders.billId), inArray(reminders.billId, billIds)));
+  await tx
+    .delete(reminders)
+    .where(
+      and(
+        inArray(reminders.userId, losing),
+        or(
+          inArray(reminders.taskId, tx.select({ id: tasks.id }).from(tasks).where(inArray(tasks.areaId, areaIds))),
+          inArray(reminders.eventId, tx.select({ id: events.id }).from(events).where(inArray(events.areaId, areaIds))),
+        ),
+      ),
+    );
+  await tx.update(transactions).set({ areaId: null }).where(and(inArray(transactions.userId, losing), inArray(transactions.areaId, areaIds)));
+}
+
+/** For the account export: the household, its members' names, and invitations involving the user. */
+export async function householdForExport(userId: string) {
+  const h = await getHousehold(userId);
+  return {
+    household: h.household ? { name: h.household.name, role: h.household.role, members: h.household.members.map(({ name, role, joinedAt }) => ({ name, role, joinedAt })) } : null,
+    invitationsReceived: h.invitations.map(({ household, invitedBy, expiresAt }) => ({ household, invitedBy, expiresAt })),
+  };
+}

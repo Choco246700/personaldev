@@ -2,12 +2,12 @@
 
 import { describeRule } from "@lifepilot/core/recurrence";
 import { fmtMinutes } from "@lifepilot/core/planner";
-import { AlignLeft, ListChecks, Repeat } from "lucide-react";
+import { AlignLeft, ListChecks, Repeat, Users } from "lucide-react";
 import { useUI } from "@/components/shell/ui-context";
 import { TaskCheck } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { dueLabel, dueTone } from "@/lib/dates";
-import { useUpdateTask } from "@/lib/queries";
+import { useAddedBy, useUpdateTask } from "@/lib/queries";
 import type { AreaDTO, TaskDTO } from "@/lib/types";
 import { PriorityFlag } from "./task-sheet";
 
@@ -22,6 +22,7 @@ export function TaskRow({ task, areas, hideDue, dense }: { task: TaskDTO; areas?
   const { openTask } = useUI();
   const update = useUpdateTask();
   const area = areas?.find((a) => a.id === task.areaId);
+  const addedBy = useAddedBy()(task.userId);
   const done = task.status === "completed";
   const subDone = task.subtasks.filter((s) => s.status === "completed").length;
 
@@ -83,8 +84,10 @@ export function TaskRow({ task, areas, hideDue, dense }: { task: TaskDTO; areas?
             <span className="inline-flex items-center gap-1.5">
               <span className="size-1.5 rounded-full" style={{ background: area.color }} />
               {area.name}
+              {area.householdId ? <Users className="size-3" aria-label="shared" /> : null}
             </span>
           ) : null}
+          {addedBy ? <span>{addedBy}</span> : null}
         </div>
       </div>
       <div className="pt-1">

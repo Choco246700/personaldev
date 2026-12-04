@@ -2,7 +2,7 @@
 
 import { guessCurrency } from "@lifepilot/core/money";
 import type { SkyMode } from "@lifepilot/core/schemas";
-import { Bell, CalendarDays, CheckCircle2, FileText, LogOut, Moon, NotebookPen, Plus, Search, Settings, Sun, SunMoon, Target, Wallet } from "lucide-react";
+import { Bell, CalendarDays, CheckCircle2, FileText, LogOut, Moon, NotebookPen, Plus, Search, Settings, Sun, SunMoon, Target, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -17,7 +17,8 @@ import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } fr
 import { Kbd } from "@/components/ui/misc";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
-import { useAreas, usePreferences, useReminders, useUpdatePreferences } from "@/lib/queries";
+import { toast } from "sonner";
+import { useAreas, useHousehold, usePreferences, useReminders, useUpdatePreferences } from "@/lib/queries";
 import { ReminderPoller } from "./reminder-poller";
 import { SearchPalette } from "./search-palette";
 import { UIProvider, useUI } from "./ui-context";
@@ -61,6 +62,22 @@ function ShellInner({ user, children }: { user: ShellUser; children: React.React
     savePrefs.mutate({ currency: guessCurrency({ languages: navigator.languages, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsCurrency]);
+
+  // A household invitation waiting: say so once per invitation, wherever the person is in the app.
+  const { data: home } = useHousehold();
+  const pathname = usePathname();
+  const invitation = home?.household ? undefined : home?.invitations[0];
+  useEffect(() => {
+    if (!invitation || pathname === "/settings") return;
+    const seen = `lp-invite-${invitation.id}`;
+    if (localStorage.getItem(seen)) return;
+    localStorage.setItem(seen, "1");
+    toast(`${invitation.invitedBy ?? "Someone"} invited you to ${invitation.household}`, {
+      description: "Join to share areas and documents with them.",
+      duration: 12_000,
+      action: { label: "See it", onClick: () => window.location.assign("/settings#household") },
+    });
+  }, [invitation, pathname]);
 
   // The account's sky preference wins over the device's.
   useEffect(() => {
@@ -165,6 +182,7 @@ function Sidebar({ user }: { user: ShellUser }) {
               >
                 <span className="size-2.5 rounded-full" style={{ background: a.color, boxShadow: `0 0 10px ${a.color}` }} />
                 <span className="truncate">{a.name}</span>
+                {a.householdId ? <Users className="ml-auto size-3.5 shrink-0 text-white/35" aria-label="shared" /> : null}
               </Link>
             ))}
           </div>

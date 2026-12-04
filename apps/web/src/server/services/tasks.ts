@@ -2,9 +2,10 @@ import "server-only";
 import { nextOccurrence } from "@lifepilot/core/recurrence";
 import { taskInput, taskPatch, type TaskQuery } from "@lifepilot/core/schemas";
 import { dayRangeIn } from "@lifepilot/core/time";
-import { areas, goals, tasks } from "@lifepilot/db";
+import { goals, tasks } from "@lifepilot/db";
 import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
+import { checkArea, visibleTo } from "../access";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
 
@@ -14,46 +15,43 @@ export type TaskWithSubtasks = TaskRow & { subtasks: TaskRow[] };
 
 const DONE: ("completed" | "archived")[] = ["completed", "archived"];
 
-async function assertArea(userId: string, areaId: string | null | undefined) {
-  if (!areaId) return;
-  const [a] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.id, areaId), eq(areas.userId, userId)));
-  if (!a) throw new HttpError(422, "invalid", "That area doesn't exist.");
-}
-
 async function assertGoal(userId: string, goalId: string | null | undefined) {
   if (!goalId) return;
   const [g] = await db.select({ id: goals.id }).from(goals).where(and(eq(goals.id, goalId), eq(goals.userId, userId)));
   if (!g) throw new HttpError(422, "invalid", "That goal doesn't exist.");
 }
 
+/** Checks the parent, and returns it: a subtask lives in its parent's area, so it's shared with it. */
 async function assertParent(userId: string, parentId: string | null | undefined, selfId?: string) {
-  if (!parentId) return;
+  if (!parentId) return null;
   if (parentId === selfId) throw new HttpError(422, "invalid", "A task can't be its own subtask.");
   const [p] = await db
-    .select({ id: tasks.id, parentId: tasks.parentId })
+    .select({ id: tasks.id, parentId: tasks.parentId, areaId: tasks.areaId, userId: tasks.userId })
     .from(tasks)
-    .where(and(eq(tasks.id, parentId), eq(tasks.userId, userId)));
+    .where(and(eq(tasks.id, parentId), visibleTo(tasks, userId)));
   if (!p) throw new HttpError(422, "invalid", "The parent task doesn't exist.");
   if (p.parentId) throw new HttpError(422, "invalid", "Subtasks can only go one level deep.");
+  return p;
 }
 
 export async function getTask(userId: string, id: string): Promise<TaskWithSubtasks> {
   const [row] = await db
     .select(taskColumns)
     .from(tasks)
-    .where(and(eq(tasks.id, id), eq(tasks.userId, userId)));
+    .where(and(eq(tasks.id, id), visibleTo(tasks, userId)));
   if (!row) throw notFound("That task");
+  // Subtasks share their parent's area, so whoever can see the parent sees them.
   const subtasks = await db
     .select(taskColumns)
     .from(tasks)
-    .where(and(eq(tasks.parentId, id), eq(tasks.userId, userId)))
+    .where(eq(tasks.parentId, id))
     .orderBy(asc(tasks.sortOrder), asc(tasks.createdAt));
   return { ...row, subtasks };
 }
 
 export async function listTasks(userId: string, q: TaskQuery, tz: string): Promise<TaskWithSubtasks[]> {
   const [todayStart, todayEnd] = dayRangeIn(new Date(), tz);
-  const where: SQL[] = [eq(tasks.userId, userId), isNull(tasks.parentId)];
+  const where: SQL[] = [visibleTo(tasks, userId), isNull(tasks.parentId)];
   let order: SQL[] = [asc(sql`${tasks.dueAt} is null`), asc(tasks.dueAt), desc(tasks.priority), asc(tasks.createdAt)];
 
   switch (q.view) {
@@ -103,7 +101,7 @@ export async function listTasks(userId: string, q: TaskQuery, tz: string): Promi
   const subs = await db
     .select(taskColumns)
     .from(tasks)
-    .where(and(eq(tasks.userId, userId), inArray(tasks.parentId, rows.map((r) => r.id))))
+    .where(inArray(tasks.parentId, rows.map((r) => r.id)))
     .orderBy(asc(tasks.sortOrder), asc(tasks.createdAt));
   const byParent = new Map<string, TaskRow[]>();
   for (const s of subs) byParent.set(s.parentId!, [...(byParent.get(s.parentId!) ?? []), s]);
@@ -114,7 +112,8 @@ const toDate = (v: string | null | undefined) => (v === undefined ? undefined : 
 
 export async function createTask(userId: string, raw: unknown) {
   const input = taskInput.parse(raw);
-  await Promise.all([assertArea(userId, input.areaId), assertParent(userId, input.parentId), assertGoal(userId, input.goalId)]);
+  const [parent] = await Promise.all([assertParent(userId, input.parentId), checkArea(userId, input.areaId), assertGoal(userId, input.goalId)]);
+  if (parent) input.areaId = parent.areaId;
   // A dated task has been sorted already: it doesn't belong in the inbox.
   const status = input.status === "inbox" && input.dueAt ? "scheduled" : input.status;
   const [row] = await db
@@ -136,7 +135,18 @@ export async function createTask(userId: string, raw: unknown) {
 export async function updateTask(userId: string, id: string, raw: unknown, tz: string) {
   const patch = taskPatch.parse(raw) as z.infer<typeof taskPatch>;
   const current = await getTask(userId, id);
-  await Promise.all([assertArea(userId, patch.areaId), assertParent(userId, patch.parentId, id), assertGoal(userId, patch.goalId)]);
+  // Goals are private: only the task's owner links it to one of theirs.
+  if (patch.goalId !== undefined && patch.goalId !== current.goalId && current.userId !== userId) {
+    throw new HttpError(403, "not_yours", "Only the person who added this task can link it to a goal.");
+  }
+  const [parent] = await Promise.all([
+    assertParent(userId, patch.parentId, id),
+    current.parentId && patch.parentId === undefined ? undefined : checkArea(userId, patch.areaId, current.userId),
+    current.userId === userId ? assertGoal(userId, patch.goalId) : undefined,
+  ]);
+  if (parent) patch.areaId = parent.areaId;
+  // A subtask follows its parent; its own area can't be set apart.
+  else if (current.parentId && patch.parentId === undefined) delete patch.areaId;
 
   const { postponed, ...fields } = patch;
   const values: Partial<typeof tasks.$inferInsert> = {
@@ -160,7 +170,7 @@ export async function updateTask(userId: string, id: string, raw: unknown, tz: s
         const [created] = await db
           .insert(tasks)
           .values({
-            userId,
+            userId: current.userId,
             title: current.title,
             notes: current.notes,
             status: "scheduled",
@@ -184,23 +194,24 @@ export async function updateTask(userId: string, id: string, raw: unknown, tz: s
     values.completedAt = null;
   }
 
-  const [row] = await db
-    .update(tasks)
-    .set(values)
-    .where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
-    .returning(taskColumns);
-  return { task: { ...row!, subtasks: current.subtasks }, next };
+  const [row] = await db.update(tasks).set(values).where(eq(tasks.id, id)).returning(taskColumns);
+  // Subtasks move with their parent, and belong to its owner, so they stay shared (or private) with it.
+  let subtasks = current.subtasks;
+  if (values.areaId !== undefined && values.areaId !== current.areaId && subtasks.length) {
+    subtasks = await db.update(tasks).set({ areaId: values.areaId, userId: current.userId }).where(eq(tasks.parentId, id)).returning(taskColumns);
+  }
+  return { task: { ...row!, subtasks }, next };
 }
 
 export async function deleteTask(userId: string, id: string) {
   const res = await db
     .delete(tasks)
-    .where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
+    .where(and(eq(tasks.id, id), visibleTo(tasks, userId)))
     .returning({ id: tasks.id });
   if (!res.length) throw notFound("That task");
 }
 
-/** Tasks the planner may consider for a day. */
+/** Tasks the planner may consider for a day: only the user's own, not everything shared with them. */
 export async function plannableTasks(userId: string, until: Date) {
   return db
     .select(taskColumns)

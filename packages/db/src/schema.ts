@@ -133,6 +133,59 @@ export const taskStatus = pgEnum("task_status", [
   "archived",
 ]);
 
+// ── Households (family sharing) ─────────────────────────────────────────
+/**
+ * A few people who share some of their life admin. A person belongs to at
+ * most one household. What's shared: areas a member chooses to share (their
+ * tasks, events, notes and bills, which every member can edit) and single
+ * documents (read-only). Everything else stays private.
+ */
+export const households = pgTable("households", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  ...timestamps,
+});
+
+export const householdRole = pgEnum("household_role", ["owner", "member"]);
+
+export const householdMembers = pgTable(
+  "household_members",
+  {
+    householdId: uuid()
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    /** Unique: one household per person. */
+    userId: text()
+      .notNull()
+      .unique()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: householdRole().notNull().default("member"),
+    joinedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.householdId, t.userId] })],
+);
+
+/**
+ * An invitation to join, addressed to an email. It's accepted from inside
+ * the app by the account with that (confirmed) address, so the invite needs
+ * no secret link.
+ */
+export const householdInvites = pgTable(
+  "household_invites",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    householdId: uuid()
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    /** Lower-cased. */
+    email: text().notNull(),
+    invitedBy: text().references(() => user.id, { onDelete: "set null" }),
+    expiresAt: ts().notNull(),
+    createdAt: ts().notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex().on(t.householdId, t.email), index().on(t.email)],
+);
+
 export const areas = pgTable(
   "areas",
   {
@@ -141,9 +194,11 @@ export const areas = pgTable(
     name: text().notNull(),
     color: text().notNull().default("#3D6BFF"),
     sortOrder: integer().notNull().default(0),
+    /** Set when the owner shares the area with their household. */
+    householdId: uuid().references(() => households.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [index().on(t.userId)],
+  (t) => [index().on(t.userId), index().on(t.householdId)],
 );
 
 export const tasks = pgTable(
@@ -177,6 +232,7 @@ export const tasks = pgTable(
   (t) => [
     index().on(t.userId, t.status),
     index().on(t.userId, t.dueAt),
+    index().on(t.areaId),
     index().on(t.parentId),
     index("tasks_search_idx").using("gin", t.search),
   ],
@@ -203,7 +259,7 @@ export const events = pgTable(
     recurrence: text(),
     ...timestamps,
   },
-  (t) => [index().on(t.userId, t.startsAt), index().on(t.taskId)],
+  (t) => [index().on(t.userId, t.startsAt), index().on(t.taskId), index().on(t.areaId)],
 );
 
 export const reminderStatus = pgEnum("reminder_status", ["pending", "fired", "dismissed", "done"]);
@@ -255,13 +311,14 @@ export const notes = pgTable(
     archived: boolean().notNull().default(false),
     tags: text().array().notNull().default(sql`'{}'::text[]`),
     taskId: uuid().references(() => tasks.id, { onDelete: "set null" }),
+    areaId: uuid().references(() => areas.id, { onDelete: "set null" }),
     search: tsvector().generatedAlwaysAs(
       (): SQL =>
         sql`setweight(to_tsvector('simple', coalesce(${notes.title}, '')), 'A') || setweight(to_tsvector('simple', coalesce(${notes.body}, '')), 'B')`,
     ),
     ...timestamps,
   },
-  (t) => [index().on(t.userId, t.archived, t.pinned), index("notes_search_idx").using("gin", t.search)],
+  (t) => [index().on(t.userId, t.archived, t.pinned), index().on(t.areaId), index("notes_search_idx").using("gin", t.search)],
 );
 
 export const documentCategory = pgEnum("document_category", [
@@ -313,6 +370,8 @@ export const documents = pgTable(
     suggestedCategory: documentCategory("suggested_category"),
     /** Confirmed by the user, never set by the reader on its own. */
     expiresOn: date({ mode: "string" }),
+    /** Shared read-only with this household, when the owner chooses to. */
+    householdId: uuid().references(() => households.id, { onDelete: "set null" }),
     search: tsvector().generatedAlwaysAs(
       (): SQL =>
         sql`setweight(to_tsvector('simple', coalesce(${documents.title}, '')), 'A') || setweight(to_tsvector('simple', coalesce(${documents.notes}, '')), 'B') || setweight(to_tsvector('simple', left(coalesce(${documents.text}, ''), 200000)), 'C')`,
@@ -323,6 +382,7 @@ export const documents = pgTable(
     index().on(t.userId, t.createdAt),
     index().on(t.status, t.createdAt),
     index().on(t.userId, t.expiresOn),
+    index().on(t.householdId),
     uniqueIndex().on(t.userId, t.sha256),
     index("documents_search_idx").using("gin", t.search),
   ],
@@ -525,7 +585,7 @@ export const bills = pgTable(
     closedAt: ts(),
     ...timestamps,
   },
-  (t) => [index().on(t.userId, t.dueOn)],
+  (t) => [index().on(t.userId, t.dueOn), index().on(t.areaId)],
 );
 
 export const transactions = pgTable(
@@ -576,3 +636,6 @@ export type Transaction = typeof transactions.$inferSelect;
 export type Budget = typeof budgets.$inferSelect;
 export type OutboxEmail = typeof emailOutbox.$inferSelect;
 export type User = typeof user.$inferSelect;
+export type Household = typeof households.$inferSelect;
+export type HouseholdMember = typeof householdMembers.$inferSelect;
+export type HouseholdInvite = typeof householdInvites.$inferSelect;

@@ -43,6 +43,13 @@
       "when": 1796394763519,
       "tag": "0005_money",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796396075147,
+      "tag": "0006_household",
+      "breakpoints": true
     }
   ]
 }

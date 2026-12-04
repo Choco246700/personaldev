@@ -3,7 +3,7 @@
 import { parseCapture } from "@lifepilot/core/capture";
 import { TASK_VIEW_LABEL, type TaskView } from "@lifepilot/core/schemas";
 import { addDays, endOfWeek, format, isSameDay, startOfDay } from "date-fns";
-import { CheckCheck, Inbox, Plus, Search, Sun } from "lucide-react";
+import { CheckCheck, Inbox, Plus, Search, Sun, Users } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { CaptureInput } from "@/components/capture/capture-input";
@@ -124,6 +124,7 @@ export function TasksView() {
           {areas.map((a) => (
             <AreaChip key={a.id} active={a.id === areaId} color={a.color} onClick={() => setParam("area", a.id === areaId ? null : a.id)}>
               {a.name}
+              {a.householdId ? <Users className="size-3 text-fg-faint" aria-label="shared" /> : null}
             </AreaChip>
           ))}
         </div>

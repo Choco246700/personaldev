@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api, ApiError } from "./api";
 import type {
   AreaDTO,
+  HouseholdDTO,
   DocumentDTO,
   DocumentDetailDTO,
   ExpiringDocumentDTO,
@@ -34,6 +35,7 @@ export const keys = {
   reminders: ["reminders"] as const,
   notes: ["notes"] as const,
   areas: ["areas"] as const,
+  household: ["household"] as const,
   preferences: ["preferences"] as const,
   plan: ["plan"] as const,
   search: (q: string) => ["search", q] as const,
@@ -261,11 +263,54 @@ export function useAreas() {
 export function useSaveArea() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id?: string; body: { name?: string; color?: string } }) =>
+    mutationFn: ({ id, body }: { id?: string; body: { name?: string; color?: string; shared?: boolean } }) =>
       id ? api(`/areas/${id}`, { method: "PATCH", body }) : api("/areas", { body }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.areas }),
+    onSuccess: (_d, { body }) => (body.shared === undefined ? qc.invalidateQueries({ queryKey: keys.areas }) : invalidateShared(qc)),
     onError,
   });
+}
+
+// ── Household ────────────────────────────────────────────────────────────
+/** Sharing changes what's visible almost everywhere. */
+function invalidateShared(qc: QueryClient) {
+  for (const key of [keys.household, keys.areas, keys.tasks, keys.events, keys.notes, keys.money, keys.documents, keys.reminders, keys.plan]) {
+    qc.invalidateQueries({ queryKey: key });
+  }
+}
+
+export function useHousehold() {
+  return useQuery({
+    queryKey: keys.household,
+    queryFn: () => api<HouseholdDTO>("/household"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Any change to the household: `path` is under /household. Every one answers with the household as it now is. */
+export function useHouseholdAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ path = "", method = "POST", body }: { path?: string; method?: string; body?: unknown }) =>
+      api<HouseholdDTO>(`/household${path}`, { method, body }),
+    onSuccess: (h) => {
+      qc.setQueryData(keys.household, h);
+      invalidateShared(qc);
+    },
+    onError,
+  });
+}
+
+/**
+ * Who added something, by first name, when it wasn't the user. Null for the
+ * user's own things (and while the household is loading).
+ */
+export function useAddedBy() {
+  const { data } = useHousehold();
+  return (userId: string | undefined) => {
+    if (!data || !userId || userId === data.you) return null;
+    const m = data.household?.members.find((x) => x.userId === userId);
+    return m ? m.name.split(" ")[0] || m.name : "Someone who left";
+  };
 }
 
 export function useDeleteArea() {
@@ -368,7 +413,10 @@ export function useUpdateDocument() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
       api<{ document: DocumentDTO }>(`/documents/${id}`, { method: "PATCH", body }).then((r) => r.document),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.documents }),
+    onSuccess: (_d, { body }) => {
+      qc.invalidateQueries({ queryKey: keys.documents });
+      if ("shared" in body) qc.invalidateQueries({ queryKey: keys.household });
+    },
     onError,
   });
 }

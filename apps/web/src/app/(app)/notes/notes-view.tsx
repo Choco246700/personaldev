@@ -2,7 +2,7 @@
 
 import { parseCapture } from "@lifepilot/core/capture";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Archive, ArchiveRestore, ArrowLeft, CheckSquare, NotebookPen, Pin, PinOff, Plus, Search, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, CheckSquare, NotebookPen, Pin, PinOff, Plus, Search, Trash2, Users } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -12,8 +12,9 @@ import { Empty } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useMounted } from "@/lib/use-mounted";
-import { useDeleteNote, useNotes, usePreferences, useSaveNote } from "@/lib/queries";
-import type { NoteDTO } from "@/lib/types";
+import { AreaOptions } from "@/components/household/area-options";
+import { useAddedBy, useAreas, useDeleteNote, useNotes, usePreferences, useSaveNote } from "@/lib/queries";
+import type { AreaDTO, NoteDTO } from "@/lib/types";
 
 const firstLine = (n: NoteDTO) => n.title || n.body.split("\n").find((l) => l.trim())?.slice(0, 80) || "Empty note";
 
@@ -25,6 +26,8 @@ export function NotesView() {
   const [q, setQ] = useState("");
   const [archived, setArchived] = useState(false);
   const { data: notes, isLoading } = useNotes(q, archived);
+  const { data: areas } = useAreas();
+  const addedBy = useAddedBy();
   const save = useSaveNote();
   const selectedId = params.get("id");
   const selected = notes?.find((n) => n.id === selectedId) ?? null;
@@ -67,7 +70,7 @@ export function NotesView() {
                     <span className="truncate text-[15px] font-medium">{firstLine(n)}</span>
                   </span>
                   <span className="mt-0.5 line-clamp-2 text-[13px] text-fg-muted">{n.title ? n.body : n.body.split("\n").slice(1).join(" ")}</span>
-                  <span className="mt-1 block text-xs text-fg-faint">{mounted ? formatDistanceToNowStrict(new Date(n.updatedAt), { addSuffix: true }) : " "}</span>
+                  <NoteMeta note={n} area={areas?.find((a) => a.id === n.areaId)} addedBy={addedBy(n.userId)} when={mounted ? formatDistanceToNowStrict(new Date(n.updatedAt), { addSuffix: true }) : " "} />
                 </button>
               </li>
             ))
@@ -104,8 +107,26 @@ export function NotesView() {
   );
 }
 
+function NoteMeta({ note, area, addedBy, when }: { note: NoteDTO; area?: AreaDTO; addedBy: string | null; when: string }) {
+  return (
+    <span className="mt-1 flex items-center gap-2 text-xs text-fg-faint">
+      <span>{when}</span>
+      {area ? (
+        <span className="inline-flex items-center gap-1">
+          <span className="size-1.5 rounded-full" style={{ background: area.color }} />
+          {area.name}
+          {area.householdId ? <Users className="size-3" aria-label="shared" /> : null}
+        </span>
+      ) : null}
+      {addedBy && note.areaId ? <span>{addedBy}</span> : null}
+    </span>
+  );
+}
+
 function NoteEditor({ note, onBack, onGone }: { note: NoteDTO; onBack: () => void; onGone: () => void }) {
   const save = useSaveNote();
+  const { data: areas } = useAreas();
+  const addedBy = useAddedBy()(note.userId);
   const del = useDeleteNote();
   const { openTask } = useUI();
   const { data: prefs } = usePreferences();
@@ -143,6 +164,8 @@ function NoteEditor({ note, onBack, onGone }: { note: NoteDTO; onBack: () => voi
         dueHasTime: when?.hasTime ?? false,
         tags: [...new Set([...r.tags, ...note.tags])],
         priority: r.priority,
+        // A task from a shared note is shared the same way.
+        areaId: note.areaId,
       },
     });
     save.mutate({ id: note.id, body: { taskId: task.id } });
@@ -162,6 +185,17 @@ function NoteEditor({ note, onBack, onGone }: { note: NoteDTO; onBack: () => voi
           {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : ""}
         </span>
         <div className="ml-auto flex items-center gap-1">
+          {areas?.length ? (
+            <select
+              aria-label="Area"
+              value={note.areaId ?? ""}
+              onChange={(e) => save.mutate({ id: note.id, body: { areaId: e.target.value || null } })}
+              title={addedBy ? `${addedBy} added this note, so it stays in a shared area` : undefined}
+              className="h-8 max-w-40 truncate rounded-[10px] bg-transparent px-2 text-[13px] text-fg-muted outline-none hover:bg-well focus-visible:bg-well"
+            >
+              <AreaOptions areas={areas} sharedOnly={Boolean(addedBy)} />
+            </select>
+          ) : null}
           {note.taskId ? (
             <Button size="sm" variant="ghost" onClick={() => openTask(note.taskId!)}>
               <CheckSquare className="size-3.5" />

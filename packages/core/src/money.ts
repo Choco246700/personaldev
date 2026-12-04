@@ -7,6 +7,7 @@
  * reinterpret what was already written down.
  */
 import { z } from "zod";
+import { patchOf } from "./patch";
 import { ZONE_COUNTRY } from "./zone-country";
 
 // ── Currencies ──────────────────────────────────────────────────────────
@@ -258,7 +259,7 @@ export const transactionInput = z.object({
   occurredOn: day,
   areaId: z.uuid().nullish(),
 });
-export const transactionPatch = transactionInput.partial();
+export const transactionPatch = patchOf(transactionInput);
 
 export const budgetInput = z.object({
   category: z.enum(EXPENSE_CATEGORIES.map((c) => c.key) as [ExpenseCategory, ...ExpenseCategory[]]),
@@ -293,7 +294,7 @@ export const billInput = z.object({
   areaId: z.uuid().nullish(),
   notes: z.string().max(1000).nullish(),
 });
-export const billPatch = billInput.partial();
+export const billPatch = patchOf(billInput);
 
 /**
  * The first due date after `after` for a bill first due on `anchor`. Months

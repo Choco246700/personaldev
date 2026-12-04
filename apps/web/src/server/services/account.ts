@@ -7,6 +7,7 @@ import { storage } from "../storage";
 import { documentsForExport } from "./documents";
 import { goalsForExport } from "./goals";
 import { habitsForExport } from "./habits";
+import { householdForExport, leaveBeforeDeletion } from "./household";
 import { moneyForExport } from "./money";
 
 export async function audit(userId: string | null, action: string, meta: { ipAddress: string | null; userAgent: string | null }, detail?: unknown) {
@@ -16,7 +17,7 @@ export async function audit(userId: string | null, action: string, meta: { ipAdd
 /** Everything LifePilot stores about the user, in a portable JSON document. */
 export async function exportAccount(userId: string) {
   const strip = <T extends { search?: unknown }>(rows: T[]) => rows.map(({ search: _s, ...r }) => r);
-  const [u, prefs, a, t, e, r, n, d, log, g, h, money] = await Promise.all([
+  const [u, prefs, a, t, e, r, n, d, log, g, h, money, household] = await Promise.all([
     db.select({ id: user.id, name: user.name, email: user.email, createdAt: user.createdAt }).from(user).where(eq(user.id, userId)),
     db.select().from(preferences).where(eq(preferences.userId, userId)),
     db.select().from(areas).where(eq(areas.userId, userId)),
@@ -29,6 +30,7 @@ export async function exportAccount(userId: string) {
     goalsForExport(userId),
     habitsForExport(userId),
     moneyForExport(userId),
+    householdForExport(userId),
   ]);
   return {
     format: "lifepilot-export",
@@ -44,6 +46,7 @@ export async function exportAccount(userId: string) {
     goals: g,
     habits: h,
     money,
+    household,
     documents: d.map(({ search: _s, storageKey: _k, thumbKey: _t, lockedAt: _l, attempts: _a, ...doc }, i) => ({ ...doc, file: archivePath(i, doc.fileName) })),
     auditLog: log,
   };
@@ -72,8 +75,13 @@ export async function exportArchive(userId: string): Promise<Uint8Array> {
   return zipSync(files, { level: 6 });
 }
 
-/** Permanently deletes the user: every owned row cascades, then their stored files go. */
+/**
+ * Permanently deletes the user: every owned row cascades, then their stored
+ * files go. They leave their household first, so what they added to shared
+ * areas stays with those areas instead of disappearing from everyone's lists.
+ */
 export async function deleteAccount(userId: string) {
+  await leaveBeforeDeletion(userId);
   await db.delete(user).where(eq(user.id, userId));
   await storage.removeUser(userId);
 }

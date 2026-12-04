@@ -1,4 +1,5 @@
 import { currencyCode } from "./money";
+import { patchOf } from "./patch";
 import { z } from "zod";
 
 /**
@@ -65,6 +66,15 @@ export const areaInput = z.object({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#3D6BFF"),
 });
 export type AreaInput = z.infer<typeof areaInput>;
+export const areaPatch = patchOf(areaInput).extend({
+  /** Share the area with your household, or stop sharing it. */
+  shared: z.boolean().optional(),
+});
+export type AreaPatch = z.input<typeof areaPatch>;
+
+// ── Households ──────────────────────────────────────────────────────────
+export const householdNameInput = z.object({ name: z.string().trim().min(1, "Give the household a name").max(60) });
+export const householdInviteInput = z.object({ email: z.string().trim().max(254).pipe(z.email("Enter an email address")) });
 
 // ── Tasks ───────────────────────────────────────────────────────────────
 export const taskInput = z.object({
@@ -85,7 +95,7 @@ export const taskInput = z.object({
 });
 export type TaskInput = z.input<typeof taskInput>;
 
-export const taskPatch = taskInput.partial().extend({
+export const taskPatch = patchOf(taskInput).extend({
   /** Set when the user pushes a task to a later date: increments postpone count. */
   postponed: z.boolean().optional(),
 });
@@ -128,7 +138,7 @@ export const eventInput = eventBase.refine((e) => new Date(e.endsAt) >= new Date
     path: ["endsAt"],
   });
 export type EventInput = z.input<typeof eventInput>;
-export const eventPatch = eventBase.partial();
+export const eventPatch = patchOf(eventBase);
 export type EventPatch = z.input<typeof eventPatch>;
 
 export const rangeQuery = z.object({
@@ -179,9 +189,10 @@ export const noteInput = z.object({
   archived: z.boolean().default(false),
   tags: tags.default([]),
   taskId: z.uuid().nullish(),
+  areaId: z.uuid().nullish(),
 });
 export type NoteInput = z.input<typeof noteInput>;
-export const notePatch = noteInput.partial();
+export const notePatch = patchOf(noteInput);
 
 // ── Documents ───────────────────────────────────────────────────────────
 /**
@@ -268,6 +279,8 @@ export const documentPatch = z.object({
   notes: z.string().max(10_000).nullable(),
   tags: tags,
   expiresOn: calendarDate.nullable(),
+  /** Share it, read-only, with your household. */
+  shared: z.boolean(),
 }).partial();
 export type DocumentPatch = z.input<typeof documentPatch>;
 

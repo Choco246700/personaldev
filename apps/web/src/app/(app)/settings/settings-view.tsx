@@ -6,7 +6,7 @@ import { skyAt } from "@lifepilot/core/sky";
 import { coarsePlace } from "@lifepilot/core/sun";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Download, Fingerprint, Laptop, Plus, Smartphone, Trash2 } from "lucide-react";
+import { Download, Fingerprint, Laptop, Plus, Smartphone, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -20,7 +20,9 @@ import { api, ApiError } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
 import { useMounted } from "@/lib/use-mounted";
-import { useAreas, useDeleteArea, usePreferences, useSaveArea, useUpdatePreferences } from "@/lib/queries";
+import { useAreas, useDeleteArea, useHousehold, usePreferences, useSaveArea, useUpdatePreferences } from "@/lib/queries";
+import { HouseholdSection } from "./household";
+import { Row, Section } from "./settings-ui";
 
 const SECTIONS = [
   ["profile", "Profile"],
@@ -29,6 +31,7 @@ const SECTIONS = [
   ["notifications", "Notifications"],
   ["documents", "Documents"],
   ["money", "Money"],
+  ["household", "Household"],
   ["areas", "Areas"],
   ["security", "Sign-in & security"],
   ["data", "Your data"],
@@ -73,32 +76,11 @@ export function SettingsView({ user }: { user: SettingsUser }) {
         ) : (
           <div className="mt-10 h-64 animate-pulse rounded-[16px] bg-well" />
         )}
+        <HouseholdSection />
         <Areas />
         <Security />
         <Data />
       </div>
-    </div>
-  );
-}
-
-function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: React.ReactNode }) {
-  return (
-    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-6 border-b border-line py-9 first:pt-2 last:border-0 last:pb-2 lg:first:pt-0">
-      <h2 id={`${id}-h`} className="font-display text-[26px] leading-tight tracking-[-0.015em]">{title}</h2>
-      {description ? <p className="mt-1 max-w-[60ch] text-sm text-fg-muted">{description}</p> : null}
-      <div className="mt-6">{children}</div>
-    </section>
-  );
-}
-
-function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
-      <div className="min-w-0">
-        <p className="text-[15px]">{label}</p>
-        {hint ? <p className="text-[13px] text-fg-faint">{hint}</p> : null}
-      </div>
-      <div className="flex items-center gap-2">{children}</div>
     </div>
   );
 }
@@ -423,14 +405,22 @@ const SWATCHES = ["#3D6BFF", "#7B5CFF", "#2FA37A", "#E0A33B", "#E5484D", "#0EA5B
 
 function Areas() {
   const { data: areas } = useAreas();
+  const { data: home } = useHousehold();
   const saveArea = useSaveArea();
   const del = useDeleteArea();
   const [draft, setDraft] = useState("");
+  const mine = areas?.filter((a) => a.mine) ?? [];
+  const fromOthers = areas?.filter((a) => !a.mine) ?? [];
+  const household = home?.household;
   return (
-    <Section id="areas" title="Areas" description="The parts of your life you organise around. Give tasks and events an area to filter by it and colour them.">
+    <Section
+      id="areas"
+      title="Areas"
+      description={`The parts of your life you organise around. Give tasks and events an area to filter by it and colour them.${household ? ` Share an area and everyone in ${household.name} can see and edit what's in it.` : ""}`}
+    >
       <ul className="flex flex-col gap-1">
-        {areas?.map((a) => (
-          <li key={a.id} className="group flex items-center gap-3 rounded-[12px] px-2 py-1.5 hover:bg-well">
+        {mine.map((a) => (
+          <li key={a.id} className="group flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] px-2 py-1.5 hover:bg-well">
             <div className="flex gap-1">
               {SWATCHES.map((c) => (
                 <button
@@ -448,12 +438,32 @@ function Areas() {
               aria-label="Area name"
               defaultValue={a.name}
               onBlur={(e) => e.target.value.trim() && e.target.value !== a.name && saveArea.mutate({ id: a.id, body: { name: e.target.value.trim() } })}
-              className="h-9 flex-1 rounded-lg bg-transparent px-2 text-[15px] outline-none focus:bg-pane"
+              className="h-9 min-w-40 flex-1 rounded-lg bg-transparent px-2 text-[15px] outline-none focus:bg-pane"
             />
+            {household ? (
+              <label className="flex items-center gap-2 text-[13px] text-fg-muted">
+                <Users className={cn("size-3.5", a.householdId ? "text-accent" : "text-fg-faint")} />
+                {a.householdId ? "Shared" : "Share"}
+                <Switch
+                  label={`Share ${a.name} with ${household.name}`}
+                  checked={Boolean(a.householdId)}
+                  onCheckedChange={(v) => {
+                    if (!v && !window.confirm(`Stop sharing “${a.name}”? Others won't see it any more. What they added to it stays in it, as yours.`)) return;
+                    saveArea.mutate({ id: a.id, body: { shared: v } }, { onSuccess: () => toast.success(v ? `${a.name} is shared with ${household.name}` : `${a.name} is just yours again`) });
+                  }}
+                />
+              </label>
+            ) : null}
             <button
               type="button"
               aria-label={`Delete ${a.name}`}
-              onClick={() => window.confirm(`Delete the area “${a.name}”? Tasks and events in it stay, without an area.`) && del.mutate(a.id)}
+              onClick={() =>
+                window.confirm(
+                  a.householdId
+                    ? `Delete the shared area “${a.name}”? Everything in it stays with whoever added it, without an area, and stops being shared.`
+                    : `Delete the area “${a.name}”? Tasks and events in it stay, without an area.`,
+                ) && del.mutate(a.id)
+              }
               className="grid size-8 place-items-center rounded-lg text-fg-faint opacity-0 group-hover:opacity-100 hover:text-danger focus:opacity-100"
             >
               <Trash2 className="size-4" />
@@ -466,7 +476,7 @@ function Areas() {
         onSubmit={(e) => {
           e.preventDefault();
           if (!draft.trim()) return;
-          saveArea.mutate({ body: { name: draft.trim(), color: SWATCHES[(areas?.length ?? 0) % SWATCHES.length] } }, { onSuccess: () => setDraft("") });
+          saveArea.mutate({ body: { name: draft.trim(), color: SWATCHES[mine.length % SWATCHES.length] } }, { onSuccess: () => setDraft("") });
         }}
       >
         <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="New area, like Church or Side project" aria-label="New area" />
@@ -475,6 +485,20 @@ function Areas() {
           Add
         </Button>
       </form>
+      {fromOthers.length ? (
+        <>
+          <h3 className="mt-8 text-[15px] font-semibold">Shared with you</h3>
+          <ul className="mt-2 flex flex-col">
+            {fromOthers.map((a) => (
+              <li key={a.id} className="flex items-center gap-3 px-2 py-2">
+                <span className="size-3 rounded-full" style={{ background: a.color }} />
+                <span className="flex-1 text-[15px]">{a.name}</span>
+                <span className="text-[13px] text-fg-faint">from {a.ownerName}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </Section>
   );
 }

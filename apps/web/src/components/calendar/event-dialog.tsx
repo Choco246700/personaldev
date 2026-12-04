@@ -11,7 +11,8 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Switch } from "@/components/ui/misc";
 import { ApiError } from "@/lib/api";
 import { fromInputs, toDateInput, toTimeInput } from "@/lib/dates";
-import { useAreas, useDeleteEvent, useEvent, useSaveEvent } from "@/lib/queries";
+import { AreaOptions } from "@/components/household/area-options";
+import { useAddedBy, useAreas, useDeleteEvent, useEvent, useSaveEvent } from "@/lib/queries";
 
 const REMIND_OPTIONS = [
   { label: "No reminder", value: "" },
@@ -44,6 +45,7 @@ export function EventDialog() {
   const editingId = eventDraft?.id ?? null;
   const { data: existing, isLoading } = useEvent(editingId);
   const { data: areas } = useAreas();
+  const addedBy = useAddedBy()(editingId ? existing?.userId : undefined);
   const save = useSaveEvent();
   const del = useDeleteEvent();
   const [form, setForm] = useState<Form | null>(null);
@@ -180,11 +182,10 @@ export function EventDialog() {
 
             <Field label="Location">{(p) => <Input {...p} value={form.location} onChange={(e) => set("location", e.target.value)} placeholder="Where" />}</Field>
             <Field label="People" hint="Separate names with commas">{(p) => <Input {...p} value={form.participants} onChange={(e) => set("participants", e.target.value)} />}</Field>
-            <Field label="Area">
+            <Field label="Area" hint={addedBy ? `${addedBy} added this, so it stays in a shared area` : undefined}>
               {(p) => (
                 <Select {...p} value={form.areaId} onChange={(e) => set("areaId", e.target.value)}>
-                  <option value="">No area</option>
-                  {areas?.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  <AreaOptions areas={areas} sharedOnly={Boolean(addedBy)} />
                 </Select>
               )}
             </Field>

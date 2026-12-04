@@ -6,6 +6,7 @@
  * to the day it was made where the person was, whatever the server's zone.
  */
 import { z } from "zod";
+import { patchOf } from "./patch";
 
 // ── Days ────────────────────────────────────────────────────────────────
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -150,7 +151,7 @@ export const habitInput = z.object({
   /** A daily nudge at this time, only on days it isn't done yet. */
   reminderTime: hhmm.nullish(),
 });
-export const habitPatch = habitInput.partial().extend({ archived: z.boolean().optional() });
+export const habitPatch = patchOf(habitInput).extend({ archived: z.boolean().optional() });
 export type HabitInput = z.input<typeof habitInput>;
 export type HabitPatch = z.input<typeof habitPatch>;
 export const checkinInput = z.object({ day: dayString });
@@ -174,12 +175,12 @@ export const goalInput = z.object({
   /** A number to move, such as "GH₵ 0 → 5,000" or "82 kg → 75 kg". */
   measure: goalMeasure.nullish(),
 });
-export const goalPatch = goalInput.partial().extend({ status: z.enum(GOAL_STATUSES).optional() });
+export const goalPatch = patchOf(goalInput).extend({ status: z.enum(GOAL_STATUSES).optional() });
 export type GoalInput = z.input<typeof goalInput>;
 export type GoalPatch = z.input<typeof goalPatch>;
 
 export const milestoneInput = z.object({ title: z.string().trim().min(1).max(160), dueDate: dayString.nullish() });
-export const milestonePatch = milestoneInput.partial().extend({ done: z.boolean().optional() });
+export const milestonePatch = patchOf(milestoneInput).extend({ done: z.boolean().optional() });
 export const goalEntryInput = z.object({ value: z.number().finite(), note: z.string().max(280).nullish() });
 
 // ── Goal progress ───────────────────────────────────────────────────────

@@ -1,7 +1,9 @@
 import "server-only";
 import { documents, events, notes, reminders, tasks } from "@lifepilot/db";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { visibleTo } from "../access";
 import { db } from "../db";
+import { readableBy } from "./documents";
 
 export interface SearchResult {
   type: "task" | "note" | "event" | "reminder" | "document";
@@ -16,7 +18,7 @@ export interface SearchResult {
 const HEADLINE = "StartSel=<mark>,StopSel=</mark>,MaxWords=18,MinWords=6,ShortWord=2,MaxFragments=1";
 
 /**
- * Searches everything the user has stored in LifePilot: full-text (weighted
+ * Searches everything the user has stored in LifePilot, and what their household shares with them: full-text (weighted
  * title over body) with a substring fallback for partial words. Snippets mark
  * matching words with <mark>; the client renders only those tags.
  */
@@ -43,7 +45,7 @@ export async function searchAll(userId: string, raw: string): Promise<SearchResu
         rank: sql<number>`ts_rank(${tasks.search}, ${prefixQ}) + case when ${tasks.title} ilike ${like} then 0.5 else 0 end`,
       })
       .from(tasks)
-      .where(and(eq(tasks.userId, userId), or(sql`${tasks.search} @@ ${prefixQ}`, ilike(tasks.title, like), ilike(tasks.notes, like))))
+      .where(and(visibleTo(tasks, userId), or(sql`${tasks.search} @@ ${prefixQ}`, ilike(tasks.title, like), ilike(tasks.notes, like))))
       .limit(20),
     db
       .select({
@@ -54,14 +56,14 @@ export async function searchAll(userId: string, raw: string): Promise<SearchResu
         rank: sql<number>`ts_rank(${notes.search}, ${prefixQ}) + case when ${notes.title} ilike ${like} then 0.5 else 0 end`,
       })
       .from(notes)
-      .where(and(eq(notes.userId, userId), or(sql`${notes.search} @@ ${prefixQ}`, ilike(notes.title, like), ilike(notes.body, like))))
+      .where(and(visibleTo(notes, userId), or(sql`${notes.search} @@ ${prefixQ}`, ilike(notes.title, like), ilike(notes.body, like))))
       .limit(20),
     db
       .select({ id: events.id, title: events.title, date: events.startsAt, snippet: events.location })
       .from(events)
       .where(
         and(
-          eq(events.userId, userId),
+          visibleTo(events, userId),
           or(ilike(events.title, like), ilike(events.description, like), ilike(events.location, like)),
         ),
       )
@@ -82,7 +84,7 @@ export async function searchAll(userId: string, raw: string): Promise<SearchResu
         rank: sql<number>`ts_rank(${documents.search}, ${prefixQ}) + case when ${documents.title} ilike ${like} then 0.5 else 0 end`,
       })
       .from(documents)
-      .where(and(eq(documents.userId, userId), or(sql`${documents.search} @@ ${prefixQ}`, ilike(documents.title, like), ilike(documents.fileName, like))))
+      .where(and(readableBy(userId), or(sql`${documents.search} @@ ${prefixQ}`, ilike(documents.title, like), ilike(documents.fileName, like))))
       .limit(15),
   ]);
 

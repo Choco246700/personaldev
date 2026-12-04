@@ -3,7 +3,7 @@
 import { RECURRENCE_PRESETS, describeRule } from "@lifepilot/core/recurrence";
 import { PRIORITY_LABEL, TASK_STATUSES, TASK_STATUS_LABEL, type TaskPatch, type TaskStatus } from "@lifepilot/core/schemas";
 import { addDays, format } from "date-fns";
-import { CalendarPlus, ChevronRight, Flag, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
+import { CalendarPlus, ChevronRight, Flag, MoreHorizontal, Plus, Trash2, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useUI } from "@/components/shell/ui-context";
 import { Button, IconButton } from "@/components/ui/button";
@@ -13,7 +13,8 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { TaskCheck } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { dueLabel, fromInputs, toDateInput, toTimeInput } from "@/lib/dates";
-import { useAreas, useCreateTask, useDeleteTask, useGoals, useTask, useUpdateTask } from "@/lib/queries";
+import { AreaOptions } from "@/components/household/area-options";
+import { useAddedBy, useAreas, useCreateTask, useDeleteTask, useGoals, useTask, useUpdateTask } from "@/lib/queries";
 import type { SubtaskDTO, TaskDTO } from "@/lib/types";
 
 export function TaskSheet() {
@@ -46,6 +47,9 @@ function TaskEditor({ task, onClose }: { task: TaskDTO; onClose: () => void }) {
   const [notes, setNotes] = useState(task.notes ?? "");
   const [tagDraft, setTagDraft] = useState("");
   const area = areas?.find((a) => a.id === task.areaId);
+  const addedBy = useAddedBy()(task.userId);
+  // Goals are private, so only the person who added a task links it to one.
+  const showGoal = !addedBy && Boolean(goals?.length || task.goalId);
 
   useEffect(() => setTitle(task.title), [task.title]);
 
@@ -74,6 +78,8 @@ function TaskEditor({ task, onClose }: { task: TaskDTO; onClose: () => void }) {
           <span className="flex items-center gap-2 text-[13px] text-fg-muted">
             <span className="size-2 rounded-full" style={{ background: area?.color ?? "var(--fg-faint)" }} />
             {area?.name ?? "No area"}
+            {area?.householdId ? <Users className="size-3.5 text-fg-faint" aria-label="Shared with your household" /> : null}
+            {addedBy ? <span className="text-fg-faint">· added by {addedBy}</span> : null}
           </span>
         )}
         <div className="ml-auto flex items-center gap-1">
@@ -209,19 +215,18 @@ function TaskEditor({ task, onClose }: { task: TaskDTO; onClose: () => void }) {
               </Select>
             )}
           </Field>
-          <Field label="Area" className={goals?.length || task.goalId ? undefined : "col-span-2"}>
+          <Field
+            label="Area"
+            className={showGoal ? undefined : "col-span-2"}
+            hint={task.parentId ? "Subtasks stay in their parent's area" : addedBy ? `${addedBy} added this, so it stays in a shared area` : undefined}
+          >
             {(p) => (
-              <Select {...p} value={task.areaId ?? ""} onChange={(e) => save({ areaId: e.target.value || null })}>
-                <option value="">No area</option>
-                {areas?.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
+              <Select {...p} value={task.areaId ?? ""} disabled={Boolean(task.parentId)} onChange={(e) => save({ areaId: e.target.value || null })}>
+                <AreaOptions areas={areas} sharedOnly={Boolean(addedBy)} />
               </Select>
             )}
           </Field>
-          {goals?.length || task.goalId ? (
+          {showGoal ? (
             <Field label="Goal">
               {(p) => (
                 <Select {...p} value={task.goalId ?? ""} onChange={(e) => save({ goalId: e.target.value || null })}>

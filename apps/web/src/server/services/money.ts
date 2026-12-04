@@ -16,6 +16,7 @@ import {
 import { fromWallClock } from "@lifepilot/core/time";
 import { areas, bills, budgets, reminders, transactions } from "@lifepilot/db";
 import { and, asc, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { checkArea, visibleTo } from "../access";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
 import { getPreferences } from "./preferences";
@@ -23,6 +24,7 @@ import { getPreferences } from "./preferences";
 export type TransactionRow = typeof transactions.$inferSelect;
 export type BillRow = typeof bills.$inferSelect;
 
+/** Spending is private, so it's filed only under the user's own areas. */
 async function assertArea(userId: string, areaId?: string | null) {
   if (!areaId) return;
   const [a] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.id, areaId), eq(areas.userId, userId)));
@@ -184,8 +186,9 @@ export async function moneySummary(userId: string, month: string, tz: string, cu
 }
 
 // ── Bills ───────────────────────────────────────────────────────────────
+/** A bill the user can see: their own, or one in an area shared with their household. */
 async function getBill(userId: string, id: string) {
-  const [b] = await db.select().from(bills).where(and(eq(bills.id, id), eq(bills.userId, userId)));
+  const [b] = await db.select().from(bills).where(and(eq(bills.id, id), visibleTo(bills, userId)));
   if (!b) throw notFound("That bill");
   return b;
 }
@@ -221,14 +224,14 @@ export async function listBills(userId: string, opts: { closed?: boolean } = {})
   return db
     .select()
     .from(bills)
-    .where(and(eq(bills.userId, userId), opts.closed ? isNotNull(bills.closedAt) : isNull(bills.closedAt)))
+    .where(and(visibleTo(bills, userId), opts.closed ? isNotNull(bills.closedAt) : isNull(bills.closedAt)))
     .orderBy(opts.closed ? desc(bills.closedAt) : asc(bills.dueOn), asc(bills.title))
     .limit(500);
 }
 
 export async function createBill(userId: string, raw: unknown, tz: string) {
   const { amount, currency: c, ...input } = billInput.parse(raw);
-  await assertArea(userId, input.areaId);
+  await checkArea(userId, input.areaId);
   const currency = await currencyFor(userId, c);
   const [b] = await db
     .insert(bills)
@@ -240,8 +243,8 @@ export async function createBill(userId: string, raw: unknown, tz: string) {
 
 export async function updateBill(userId: string, id: string, raw: unknown, tz: string) {
   const { amount, currency, ...patch } = billPatch.parse(raw);
-  await assertArea(userId, patch.areaId);
   const current = await getBill(userId, id);
+  await checkArea(userId, patch.areaId, current.userId);
   const values: Partial<typeof bills.$inferInsert> = { ...patch };
   if (currency) values.currency = currency;
   if (amount !== undefined) values.amountMinor = amount == null ? null : toMinor(amount, currency ?? current.currency);
@@ -253,13 +256,14 @@ export async function updateBill(userId: string, id: string, raw: unknown, tz: s
 }
 
 export async function deleteBill(userId: string, id: string) {
-  const res = await db.delete(bills).where(and(eq(bills.id, id), eq(bills.userId, userId))).returning({ id: bills.id });
+  const res = await db.delete(bills).where(and(eq(bills.id, id), visibleTo(bills, userId))).returning({ id: bills.id });
   if (!res.length) throw notFound("That bill");
 }
 
 /**
  * Records a payment as spending, then moves a repeating bill to its next
  * due date (a one-off bill is closed). The amount defaults to the bill's.
+ * On a shared bill, the spending is recorded for whoever paid it.
  */
 export async function payBill(userId: string, id: string, raw: unknown, tz: string) {
   const { amount, paidOn } = billPay.parse(raw ?? {});
@@ -268,12 +272,14 @@ export async function payBill(userId: string, id: string, raw: unknown, tz: stri
   const amountMinor = amount !== undefined ? toMinor(amount, b.currency) : b.amountMinor;
   if (amountMinor == null) throw new HttpError(422, "invalid", "How much was it? This bill's amount varies.");
   const day = paidOn ?? localDay(new Date(), tz);
+  // Spending is private: it keeps the bill's area only if that area is the payer's own.
+  const [area] = b.areaId ? await db.select({ userId: areas.userId }).from(areas).where(eq(areas.id, b.areaId)) : [];
   const next = b.recurrence ? nextBillDue(b.recurrence, b.anchorOn, b.dueOn) : null;
 
   const [updated, transaction] = await db.transaction(async (tx) => {
     const [t] = await tx
       .insert(transactions)
-      .values({ userId, kind: "expense", amountMinor, currency: b.currency, category: b.category, title: b.title, occurredOn: day, areaId: b.areaId, billId: b.id })
+      .values({ userId, kind: "expense", amountMinor, currency: b.currency, category: b.category, title: b.title, occurredOn: day, areaId: area?.userId === userId ? b.areaId : null, billId: b.id })
       .returning();
     const [u] = await tx
       .update(bills)
@@ -286,13 +292,13 @@ export async function payBill(userId: string, id: string, raw: unknown, tz: stri
   return { bill: updated, transaction };
 }
 
-/** Bills due within `days` (or already overdue), for Today. */
+/** Bills due within `days` (or already overdue), for Today, shared ones included. */
 export async function billsDueSoon(userId: string, tz: string, days = 7) {
   const until = addDay(localDay(new Date(), tz), days);
   return db
     .select()
     .from(bills)
-    .where(and(eq(bills.userId, userId), isNull(bills.closedAt), lte(bills.dueOn, until)))
+    .where(and(visibleTo(bills, userId), isNull(bills.closedAt), lte(bills.dueOn, until)))
     .orderBy(asc(bills.dueOn));
 }
 

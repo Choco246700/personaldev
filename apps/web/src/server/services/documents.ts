@@ -10,8 +10,9 @@ import {
   documentRemindersInput,
   type DocumentCategory,
 } from "@lifepilot/core/schemas";
-import { documents, reminders, workerStatus } from "@lifepilot/db";
-import { and, asc, desc, eq, getTableColumns, gte, ilike, isNotNull, lte, or, sql } from "drizzle-orm";
+import { documents, householdMembers, reminders, workerStatus } from "@lifepilot/db";
+import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
+import { householdOf } from "../access";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
 import { MissingFileError, storage } from "../storage";
@@ -20,12 +21,22 @@ const { text: _text, search: _search, ...listColumns } = getTableColumns(documen
 export type DocumentRow = typeof documents.$inferSelect;
 export type DocumentSummary = Omit<DocumentRow, "text" | "search">;
 
+/**
+ * Documents the user can open: their own, and those other members shared
+ * with their household (read-only: every change below is the owner's).
+ */
+export const readableBy = (userId: string) =>
+  or(
+    eq(documents.userId, userId),
+    inArray(documents.householdId, db.select({ id: householdMembers.householdId }).from(householdMembers).where(eq(householdMembers.userId, userId))),
+  )!;
+
 /** Wake the document worker. It also polls, so a missed notification only delays. */
 const notifyWorker = (id: string) => db.execute(sql`select pg_notify('document_jobs', ${id})`);
 
 export async function listDocuments(userId: string, raw: unknown): Promise<DocumentSummary[]> {
   const q = documentQuery.parse(raw);
-  const conds = [eq(documents.userId, userId)];
+  const conds = [readableBy(userId)];
   if (q.category) conds.push(eq(documents.category, q.category));
   if (q.q) {
     const words = q.q.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
@@ -37,8 +48,9 @@ export async function listDocuments(userId: string, raw: unknown): Promise<Docum
 }
 
 export async function getDocument(userId: string, id: string) {
-  const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), eq(documents.userId, userId)));
+  const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), readableBy(userId)));
   if (!doc) throw notFound("That document");
+  // Reminders are private: only the caller's own show.
   const linked = await db
     .select({ id: reminders.id, title: reminders.title, remindAt: reminders.remindAt, status: reminders.status })
     .from(reminders)
@@ -104,18 +116,34 @@ export async function uploadDocument(userId: string, file: File, opts: { categor
   }
 }
 
+/** Edits the owner's document; `shared` shares it read-only with their household, or stops sharing it. */
 export async function updateDocument(userId: string, id: string, raw: unknown) {
-  const patch = documentPatch.parse(raw);
+  const { shared, ...patch } = documentPatch.parse(raw);
+  const values: Partial<typeof documents.$inferInsert> = { ...patch };
+  if (shared === true) {
+    const m = await householdOf(userId);
+    if (!m) throw new HttpError(409, "no_household", "Start or join a household first, under Settings.");
+    values.householdId = m.householdId;
+  } else if (shared === false) values.householdId = null;
+  await assertOwnDocument(userId, id);
   const [doc] = await db
     .update(documents)
-    .set(patch)
+    .set(values)
     .where(and(eq(documents.id, id), eq(documents.userId, userId)))
     .returning(listColumns);
   if (!doc) throw notFound("That document");
   return doc;
 }
 
+/** 404 when the user can't see the document at all, 403 when it's one shared with them. */
+async function assertOwnDocument(userId: string, id: string) {
+  const [doc] = await db.select({ userId: documents.userId }).from(documents).where(and(eq(documents.id, id), readableBy(userId)));
+  if (!doc) throw notFound("That document");
+  if (doc.userId !== userId) throw new HttpError(403, "read_only", "This document was shared with you to read. Only the person who shared it can change it.");
+}
+
 export async function deleteDocument(userId: string, id: string) {
+  await assertOwnDocument(userId, id);
   const [doc] = await db
     .delete(documents)
     .where(and(eq(documents.id, id), eq(documents.userId, userId)))
@@ -128,7 +156,7 @@ export async function readDocumentFile(userId: string, id: string, which: "origi
   const [doc] = await db
     .select({ storageKey: documents.storageKey, thumbKey: documents.thumbKey, mimeType: documents.mimeType, fileName: documents.fileName })
     .from(documents)
-    .where(and(eq(documents.id, id), eq(documents.userId, userId)));
+    .where(and(eq(documents.id, id), readableBy(userId)));
   if (!doc) throw notFound("That document");
   if (which === "thumb" && !doc.thumbKey) throw notFound("A preview for that document");
   try {
@@ -148,6 +176,7 @@ export async function readDocumentFile(userId: string, id: string, which: "origi
  */
 export async function rereadDocument(userId: string, id: string, raw: unknown = {}) {
   const { languages } = documentReread.parse(raw ?? {});
+  await assertOwnDocument(userId, id);
   const [doc] = await db
     .update(documents)
     .set({ status: "queued", attempts: 0, error: null, lockedAt: null, languages: languages ?? null })
@@ -175,6 +204,7 @@ export async function installedOcrLanguages(): Promise<{ installed: string[] | n
  */
 export async function createDocumentReminders(userId: string, id: string, raw: unknown, tz: string) {
   const input = documentRemindersInput.parse(raw);
+  await assertOwnDocument(userId, id);
   const [doc] = await db.select(listColumns).from(documents).where(and(eq(documents.id, id), eq(documents.userId, userId)));
   if (!doc) throw notFound("That document");
 
@@ -209,7 +239,7 @@ export async function createDocumentReminders(userId: string, id: string, raw: u
   });
 }
 
-/** Documents with a confirmed expiry from 30 days ago to `withinDays` ahead, soonest first. */
+/** Documents with a confirmed expiry from 30 days ago to `withinDays` ahead, soonest first, shared ones included. */
 export async function expiringDocuments(userId: string, tz: string, withinDays = 120) {
   const today = new Date();
   const fmt = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
@@ -218,7 +248,7 @@ export async function expiringDocuments(userId: string, tz: string, withinDays =
   const rows = await db
     .select({ id: documents.id, title: documents.title, category: documents.category, expiresOn: documents.expiresOn })
     .from(documents)
-    .where(and(eq(documents.userId, userId), isNotNull(documents.expiresOn), gte(documents.expiresOn, from), lte(documents.expiresOn, to)))
+    .where(and(readableBy(userId), isNotNull(documents.expiresOn), gte(documents.expiresOn, from), lte(documents.expiresOn, to)))
     .orderBy(asc(documents.expiresOn))
     .limit(20);
   return rows.map((r) => ({ ...r, expiresOn: r.expiresOn!, daysLeft: daysUntil(r.expiresOn!, today, tz) }));

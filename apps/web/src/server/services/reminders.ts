@@ -4,6 +4,7 @@ import { localDay } from "@lifepilot/core/habits";
 import { reminderAction, reminderInput } from "@lifepilot/core/schemas";
 import { documents, events, reminders, tasks } from "@lifepilot/db";
 import { and, asc, desc, eq, inArray, lte } from "drizzle-orm";
+import { visibleTo } from "../access";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
 import { checkIn, habitDoneFor } from "./habits";
@@ -35,11 +36,11 @@ async function assertLinks(userId: string, taskId?: string | null, eventId?: str
     if (!d) throw new HttpError(422, "invalid", "The linked document doesn't exist.");
   }
   if (taskId) {
-    const [t] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)));
+    const [t] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, taskId), visibleTo(tasks, userId)));
     if (!t) throw new HttpError(422, "invalid", "The linked task doesn't exist.");
   }
   if (eventId) {
-    const [e] = await db.select({ id: events.id }).from(events).where(and(eq(events.id, eventId), eq(events.userId, userId)));
+    const [e] = await db.select({ id: events.id }).from(events).where(and(eq(events.id, eventId), visibleTo(events, userId)));
     if (!e) throw new HttpError(422, "invalid", "The linked event doesn't exist.");
   }
 }

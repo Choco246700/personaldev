@@ -6,7 +6,7 @@ import type { RenderedEmail } from "./templates";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-export type EmailKind = "password_reset" | "verify_email" | "account_exists" | "reminder" | "test";
+export type EmailKind = "password_reset" | "verify_email" | "account_exists" | "reminder" | "household_invite" | "test";
 
 /**
  * Queues an email for the Python worker to send, and wakes it. Inside a

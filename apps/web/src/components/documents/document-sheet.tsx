@@ -11,7 +11,7 @@ import {
   type FindingKind,
 } from "@lifepilot/core/schemas";
 import { format, parseISO } from "date-fns";
-import { Bell, Check, Download, ExternalLink, Languages, MoreHorizontal, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+import { Bell, Check, Download, ExternalLink, Languages, MoreHorizontal, RotateCcw, Sparkles, Trash2, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button, IconButton, Spinner } from "@/components/ui/button";
@@ -20,7 +20,8 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Sheet } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { useDeleteDocument, useDocument, useDocumentReminders, usePreferences, useRetryDocument, useUpdateDocument } from "@/lib/queries";
+import { Switch } from "@/components/ui/misc";
+import { useAddedBy, useDeleteDocument, useDocument, useDocumentReminders, useHousehold, usePreferences, useRetryDocument, useUpdateDocument } from "@/lib/queries";
 import type { DocumentDetailDTO } from "@/lib/types";
 import { LanguagePicker, languageNames } from "./language-picker";
 import { fileUrl, isReading } from "./paper";
@@ -66,6 +67,11 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [rereading, setRereading] = useState(false);
   useEffect(() => setTitle(doc.title), [doc.title]);
+  const { data: home } = useHousehold();
+  // Shared with the user by another member: they can read it, not change it.
+  const sharedBy = useAddedBy()(doc.userId);
+  const readOnly = Boolean(sharedBy);
+  const household = home?.household;
 
   const save = (body: Record<string, unknown>, done?: string) =>
     update.mutate({ id: doc.id, body }, { onSuccess: () => done && toast.success(done) });
@@ -78,7 +84,15 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
   return (
     <>
       <header className="flex items-center gap-2 border-b border-line px-5 py-3">
-        <span className="text-[13px] text-fg-muted">{DOCUMENT_CATEGORY_LABEL[doc.category]}</span>
+        <span className="flex items-center gap-2 text-[13px] text-fg-muted">
+          {DOCUMENT_CATEGORY_LABEL[doc.category]}
+          {sharedBy ? (
+            <span className="inline-flex items-center gap-1 text-fg-faint">
+              <Users className="size-3.5" />
+              Shared by {sharedBy}, read-only
+            </span>
+          ) : null}
+        </span>
         <div className="ml-auto flex items-center gap-1">
           <Menu>
             <MenuTrigger asChild>
@@ -93,15 +107,19 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
               <MenuItem icon={<Download />} onSelect={() => window.location.assign(fileUrl(doc, { download: true }))}>
                 Download original
               </MenuItem>
-              {!reading ? (
+              {!reading && !readOnly ? (
                 <MenuItem icon={<Languages />} onSelect={() => setRereading(true)}>
                   Read again…
                 </MenuItem>
               ) : null}
-              <MenuSeparator />
-              <MenuItem danger icon={<Trash2 />} onSelect={() => setConfirmDelete(true)}>
-                Delete document
-              </MenuItem>
+              {!readOnly ? (
+                <>
+                  <MenuSeparator />
+                  <MenuItem danger icon={<Trash2 />} onSelect={() => setConfirmDelete(true)}>
+                    Delete document
+                  </MenuItem>
+                </>
+              ) : null}
             </MenuContent>
           </Menu>
           <IconButton label="Close" size="sm" onClick={onClose}>
@@ -118,10 +136,26 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
           onChange={(e) => setTitle(e.target.value.replace(/\n/g, ""))}
           onBlur={() => title.trim() && title !== doc.title && save({ title: title.trim() })}
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
+          readOnly={readOnly}
           className="field-sizing-content w-full resize-none bg-transparent font-display text-[28px] leading-tight tracking-[-0.015em] outline-none"
         />
 
         <Preview doc={doc} />
+
+        {household && !readOnly ? (
+          <label className="mt-4 flex items-center gap-3 rounded-[14px] bg-well px-4 py-3 text-[14px]">
+            <Users className={cn("size-4 shrink-0", doc.householdId ? "text-accent" : "text-fg-faint")} />
+            <span className="flex-1">
+              {doc.householdId ? `Shared with ${household.name}` : `Share with ${household.name}`}
+              <span className="block text-[12.5px] text-fg-faint">{doc.householdId ? "Members can open and download it, but not change it." : "Members will be able to open and download it, but not change it."}</span>
+            </span>
+            <Switch
+              label={`Share with ${household.name}`}
+              checked={Boolean(doc.householdId)}
+              onCheckedChange={(v) => save({ shared: v }, v ? `Shared with ${household.name}` : "Only you can open it now")}
+            />
+          </label>
+        ) : null}
 
         {reading ? (
           <Banner icon={<Spinner className="size-4" />}>
@@ -130,13 +164,15 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
         ) : doc.status === "failed" ? (
           <Banner tone="danger" icon={<RotateCcw className="size-4" />}>
             <span className="flex-1">{doc.error ?? "LifePilot couldn’t read this document."}</span>
-            <Button size="sm" onClick={() => retry.mutate(doc.id)} loading={retry.isPending}>
-              Try again
-            </Button>
+            {!readOnly ? (
+              <Button size="sm" onClick={() => retry.mutate(doc.id)} loading={retry.isPending}>
+                Try again
+              </Button>
+            ) : null}
           </Banner>
         ) : null}
 
-        {suggestion ? (
+        {suggestion && !readOnly ? (
           <Banner icon={<Sparkles className="size-4 text-accent" />}>
             <span className="flex-1">
               This looks like {/^[aeiou]/i.test(DOCUMENT_CATEGORY_LABEL[suggestion]) ? "an" : "a"} {DOCUMENT_CATEGORY_LABEL[suggestion].toLowerCase()} document.
@@ -147,7 +183,7 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
           </Banner>
         ) : null}
 
-        {!reading && doc.status === "ready" ? (
+        {!reading && doc.status === "ready" && !readOnly ? (
           <section className="mt-7" aria-labelledby="found-dates">
             <h2 id="found-dates" className="text-[15px] font-semibold">Dates in this document</h2>
             {actionable.length ? (
@@ -188,7 +224,7 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
         <section className="mt-7 grid grid-cols-2 gap-3" aria-label="Details">
           <Field label="Category">
             {(p) => (
-              <Select {...p} value={doc.category} onChange={(e) => save({ category: e.target.value as DocumentCategory })}>
+              <Select {...p} value={doc.category} disabled={readOnly} onChange={(e) => save({ category: e.target.value as DocumentCategory })}>
                 {DOCUMENT_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {DOCUMENT_CATEGORY_LABEL[c]}
@@ -198,7 +234,7 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
             )}
           </Field>
           <Field label="Expires on">
-            {(p) => <Input {...p} type="date" value={doc.expiresOn ?? ""} onChange={(e) => save({ expiresOn: e.target.value || null })} />}
+            {(p) => <Input {...p} type="date" value={doc.expiresOn ?? ""} readOnly={readOnly} onChange={(e) => save({ expiresOn: e.target.value || null })} />}
           </Field>
           <Field label="Notes" className="col-span-2">
             {(p) => (
@@ -206,6 +242,7 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
                 {...p}
                 rows={3}
                 value={notes}
+                readOnly={readOnly}
                 placeholder="Where the original is kept, policy numbers, who to call…"
                 onChange={(e) => setNotes(e.target.value)}
                 onBlur={() => notes !== (doc.notes ?? "") && save({ notes: notes || null })}
@@ -245,7 +282,13 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
           <dt className="text-fg-faint">Added</dt>
           <dd className="text-fg-muted">{format(new Date(doc.createdAt), "d MMMM yyyy, H:mm")}</dd>
           <dt className="text-fg-faint">Stored</dt>
-          <dd className="text-fg-muted">Encrypted. Only you can open it.</dd>
+          <dd className="text-fg-muted">
+            {readOnly
+              ? `Encrypted. ${sharedBy} shared it with your household.`
+              : doc.householdId && household
+                ? `Encrypted. You and the people in ${household.name} can open it.`
+                : "Encrypted. Only you can open it."}
+          </dd>
         </dl>
       </div>
 

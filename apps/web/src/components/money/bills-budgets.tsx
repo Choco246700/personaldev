@@ -3,7 +3,7 @@
 import { daysBetween } from "@lifepilot/core/habits";
 import { BILL_REPEATS, EXPENSE_CATEGORIES, fromMinor, type ExpenseCategory } from "@lifepilot/core/money";
 import { format, parseISO } from "date-fns";
-import { Plus, Repeat, Trash2 } from "lucide-react";
+import { Plus, Repeat, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,8 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { useDeleteBill, usePayBill, useSaveBill, useSetBudget } from "@/lib/queries";
+import { AreaOptions } from "@/components/household/area-options";
+import { useAddedBy, useAreas, useDeleteBill, usePayBill, useSaveBill, useSetBudget } from "@/lib/queries";
 import type { BillDTO, MoneySummaryDTO } from "@/lib/types";
 import { CategoryIcon, categoryLabel, money } from "./money-ui";
 import { todayString } from "./transactions";
@@ -32,6 +33,8 @@ export function BillList({ bills, loading }: { bills: BillDTO[] | undefined; loa
   const [editing, setEditing] = useState<BillDTO | null>(null);
   const [creating, setCreating] = useState(false);
   const [paying, setPaying] = useState<BillDTO | null>(null);
+  const { data: areas } = useAreas();
+  const addedBy = useAddedBy();
   const today = todayString();
   return (
     <>
@@ -56,11 +59,13 @@ export function BillList({ bills, loading }: { bills: BillDTO[] | undefined; loa
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-[15px]">{b.title}</span>
                       {b.recurrence ? <Repeat className="size-3 shrink-0 text-fg-faint" aria-label={repeatLabel(b.recurrence)} /> : null}
+                      {areas?.find((a) => a.id === b.areaId)?.householdId ? <Users className="size-3 shrink-0 text-fg-faint" aria-label="Shared with your household" /> : null}
                     </span>
                     <span className={cn("block truncate text-[12.5px]", due.tone === "danger" ? "font-medium text-danger" : due.tone === "warn" ? "text-[color-mix(in_oklab,var(--color-warn)_75%,var(--fg))]" : "text-fg-faint")}>
                       {due.text}
                       {", "}
                       {b.amountMinor != null ? money(b.amountMinor, b.currency) : "amount varies"}
+                      {addedBy(b.userId) ? `, from ${addedBy(b.userId)}` : ""}
                     </span>
                   </span>
                 </button>
@@ -100,7 +105,10 @@ function BillForm({ bill, onDone }: { bill: BillDTO | null; onDone: () => void }
   const [remind, setRemind] = useState(bill ? (bill.remindDaysBefore == null ? "" : String(bill.remindDaysBefore)) : "3");
   const [category, setCategory] = useState<ExpenseCategory>((bill?.category as ExpenseCategory) ?? "utilities");
   const [notes, setNotes] = useState(bill?.notes ?? "");
+  const [areaId, setAreaId] = useState(bill?.areaId ?? "");
   const [error, setError] = useState<string | null>(null);
+  const { data: areas } = useAreas();
+  const owner = useAddedBy()(bill?.userId);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -110,7 +118,7 @@ function BillForm({ bill, onDone }: { bill: BillDTO | null; onDone: () => void }
     save.mutate(
       {
         id: bill?.id,
-        body: { title, amount: value, dueOn, recurrence: recurrence || null, remindDaysBefore: remind === "" ? null : Number(remind), category, notes: notes || null },
+        body: { title, amount: value, dueOn, recurrence: recurrence || null, remindDaysBefore: remind === "" ? null : Number(remind), category, notes: notes || null, areaId: areaId || null },
       },
       {
         onSuccess: () => {
@@ -143,7 +151,7 @@ function BillForm({ bill, onDone }: { bill: BillDTO | null; onDone: () => void }
             </Select>
           )}
         </Field>
-        <Field label="Remind me">
+        <Field label={owner ? `Remind ${owner}` : "Remind me"}>
           {(p) => (
             <Select {...p} value={remind} onChange={(e) => setRemind(e.target.value)}>
               <option value="">No reminder</option>
@@ -156,17 +164,28 @@ function BillForm({ bill, onDone }: { bill: BillDTO | null; onDone: () => void }
           )}
         </Field>
       </div>
-      <Field label="Category">
-        {(p) => (
-          <Select {...p} value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)}>
-            {EXPENSE_CATEGORIES.map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.label}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
+      <div className={cn("grid gap-3", areas?.length && "grid-cols-2")}>
+        <Field label="Category">
+          {(p) => (
+            <Select {...p} value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)}>
+              {EXPENSE_CATEGORIES.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        {areas?.length ? (
+          <Field label="Area" hint={areas.some((a) => a.householdId) ? "A shared area shares the bill." : undefined}>
+            {(p) => (
+              <Select {...p} value={areaId} onChange={(e) => setAreaId(e.target.value)}>
+                <AreaOptions areas={areas} sharedOnly={Boolean(owner)} />
+              </Select>
+            )}
+          </Field>
+        ) : null}
+      </div>
       <Field label="Notes">{(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Account number, how to pay" className="!min-h-16" />}</Field>
       {error ? <p className="text-[13px] text-danger" role="alert">{error}</p> : null}
       <div className="flex items-center justify-between gap-2">
