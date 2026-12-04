@@ -2,7 +2,7 @@ import "server-only";
 import { nextOccurrence } from "@lifepilot/core/recurrence";
 import { taskInput, taskPatch, type TaskQuery } from "@lifepilot/core/schemas";
 import { dayRangeIn } from "@lifepilot/core/time";
-import { areas, tasks } from "@lifepilot/db";
+import { areas, goals, tasks } from "@lifepilot/db";
 import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "../db";
@@ -18,6 +18,12 @@ async function assertArea(userId: string, areaId: string | null | undefined) {
   if (!areaId) return;
   const [a] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.id, areaId), eq(areas.userId, userId)));
   if (!a) throw new HttpError(422, "invalid", "That area doesn't exist.");
+}
+
+async function assertGoal(userId: string, goalId: string | null | undefined) {
+  if (!goalId) return;
+  const [g] = await db.select({ id: goals.id }).from(goals).where(and(eq(goals.id, goalId), eq(goals.userId, userId)));
+  if (!g) throw new HttpError(422, "invalid", "That goal doesn't exist.");
 }
 
 async function assertParent(userId: string, parentId: string | null | undefined, selfId?: string) {
@@ -108,7 +114,7 @@ const toDate = (v: string | null | undefined) => (v === undefined ? undefined : 
 
 export async function createTask(userId: string, raw: unknown) {
   const input = taskInput.parse(raw);
-  await Promise.all([assertArea(userId, input.areaId), assertParent(userId, input.parentId)]);
+  await Promise.all([assertArea(userId, input.areaId), assertParent(userId, input.parentId), assertGoal(userId, input.goalId)]);
   // A dated task has been sorted already: it doesn't belong in the inbox.
   const status = input.status === "inbox" && input.dueAt ? "scheduled" : input.status;
   const [row] = await db
@@ -130,7 +136,7 @@ export async function createTask(userId: string, raw: unknown) {
 export async function updateTask(userId: string, id: string, raw: unknown, tz: string) {
   const patch = taskPatch.parse(raw) as z.infer<typeof taskPatch>;
   const current = await getTask(userId, id);
-  await Promise.all([assertArea(userId, patch.areaId), assertParent(userId, patch.parentId, id)]);
+  await Promise.all([assertArea(userId, patch.areaId), assertParent(userId, patch.parentId, id), assertGoal(userId, patch.goalId)]);
 
   const { postponed, ...fields } = patch;
   const values: Partial<typeof tasks.$inferInsert> = {
@@ -163,6 +169,7 @@ export async function updateTask(userId: string, id: string, raw: unknown, tz: s
             dueHasTime: current.dueHasTime,
             estimateMinutes: current.estimateMinutes,
             areaId: current.areaId,
+            goalId: current.goalId,
             tags: current.tags,
             recurrence: rule,
             sortOrder: Date.now() / 1000,

@@ -77,6 +77,8 @@ export const taskInput = z.object({
   estimateMinutes: z.number().int().min(5).max(24 * 60).nullish(),
   areaId: z.uuid().nullish(),
   parentId: z.uuid().nullish(),
+  /** The goal this task moves forward. */
+  goalId: z.uuid().nullish(),
   tags: tags.default([]),
   recurrence: rrule,
 });

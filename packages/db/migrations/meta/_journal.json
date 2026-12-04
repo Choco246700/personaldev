@@ -29,6 +29,13 @@
       "when": 1796387771849,
       "tag": "0003_ocr_languages",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796390625313,
+      "tag": "0004_goals_habits",
+      "breakpoints": true
     }
   ]
 }

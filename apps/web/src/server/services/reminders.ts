@@ -1,10 +1,13 @@
 import "server-only";
 import { nextOccurrence } from "@lifepilot/core/recurrence";
+import { localDay } from "@lifepilot/core/habits";
 import { reminderAction, reminderInput } from "@lifepilot/core/schemas";
 import { documents, events, reminders, tasks } from "@lifepilot/db";
 import { and, asc, desc, eq, inArray, lte } from "drizzle-orm";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
+import { checkIn, habitDoneFor } from "./habits";
+import { getPreferences } from "./preferences";
 
 export type ReminderRow = typeof reminders.$inferSelect;
 
@@ -59,7 +62,7 @@ export async function deleteReminder(userId: string, id: string) {
   if (!res.length) throw notFound("That reminder");
 }
 
-export async function actOnReminder(userId: string, id: string, raw: unknown) {
+export async function actOnReminder(userId: string, id: string, raw: unknown, tz = "UTC") {
   const action = reminderAction.parse(raw);
   const [current] = await db.select().from(reminders).where(and(eq(reminders.id, id), eq(reminders.userId, userId)));
   if (!current) throw notFound("That reminder");
@@ -82,6 +85,12 @@ export async function actOnReminder(userId: string, id: string, raw: unknown) {
       break;
     case "done":
       values.status = "done";
+      // Done on a habit's nudge means the habit is done for that day.
+      if (current.habitId) {
+        const today = localDay(new Date(), tz);
+        const day = localDay(current.remindAt, tz);
+        await checkIn(userId, current.habitId, { day: day > today ? today : day }, tz).catch(() => undefined);
+      }
       break;
   }
   const [r] = await db.update(reminders).set(values).where(eq(reminders.id, id)).returning();
@@ -104,7 +113,15 @@ export async function fireDueReminders(userId: string, tz: string, now = new Dat
       .where(and(eq(reminders.userId, userId), eq(reminders.status, "pending"), lte(reminders.remindAt, now)))
       .returning();
 
+    const weekStartsOn = due.some((r) => r.habitId) ? (await getPreferences(userId)).weekStartsOn : 1;
+    const delivered: typeof due = [];
     for (const r of due) {
+      // A habit's nudge is pointless once the habit is done for the day (or the week's target is met).
+      if (r.habitId && (await habitDoneFor(r.habitId, localDay(r.remindAt, tz), weekStartsOn, tx))) {
+        await tx.update(reminders).set({ status: "done" }).where(eq(reminders.id, r.id));
+      } else {
+        delivered.push(r);
+      }
       let nextAt: Date | null = null;
       if (r.recurrence) {
         nextAt = nextOccurrence(r.recurrence, r.remindAt, now, tz);
@@ -126,9 +143,11 @@ export async function fireDueReminders(userId: string, tz: string, now = new Dat
           offsetMinutes: r.offsetMinutes,
           taskId: r.taskId,
           eventId: r.eventId,
+          documentId: r.documentId,
+          habitId: r.habitId,
         });
       }
     }
-    return due;
+    return delivered;
   });
 }

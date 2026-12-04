@@ -3,11 +3,13 @@ import {
   boolean,
   customType,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   real,
   smallint,
   text,
@@ -158,6 +160,8 @@ export const tasks = pgTable(
     estimateMinutes: integer(),
     areaId: uuid().references(() => areas.id, { onDelete: "set null" }),
     parentId: uuid().references((): any => tasks.id, { onDelete: "cascade" }),
+    /** The goal this task moves forward. */
+    goalId: uuid().references((): any => goals.id, { onDelete: "set null" }),
     tags: text().array().notNull().default(sql`'{}'::text[]`),
     recurrence: text(),
     postponeCount: integer().notNull().default(0),
@@ -228,11 +232,13 @@ export const reminders = pgTable(
     taskId: uuid().references(() => tasks.id, { onDelete: "cascade" }),
     eventId: uuid().references(() => events.id, { onDelete: "cascade" }),
     documentId: uuid().references((): any => documents.id, { onDelete: "cascade" }),
+    /** A habit's nudge: skipped on days the habit is already done. */
+    habitId: uuid().references((): any => habits.id, { onDelete: "cascade" }),
     firedAt: ts(),
     snoozeCount: integer().notNull().default(0),
     ...timestamps,
   },
-  (t) => [index().on(t.userId, t.status, t.remindAt), index().on(t.taskId), index().on(t.eventId), index().on(t.documentId)],
+  (t) => [index().on(t.userId, t.status, t.remindAt), index().on(t.taskId), index().on(t.eventId), index().on(t.documentId), index().on(t.habitId)],
 );
 
 export const notes = pgTable(
@@ -326,6 +332,99 @@ export const emailStatus = pgEnum("email_status", ["queued", "sending", "sent", 
  * writes them; the Python worker delivers them over SMTP. Bodies are cleared
  * once sent, so reset links don't linger.
  */
+// ── Goals and habits ─────────────────────────────────────────────────────
+export const goalStatus = pgEnum("goal_status", ["active", "done", "dropped"]);
+
+export const goals = pgTable(
+  "goals",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    title: text().notNull(),
+    why: text(),
+    areaId: uuid().references(() => areas.id, { onDelete: "set null" }),
+    targetDate: date({ mode: "string" }),
+    status: goalStatus().notNull().default("active"),
+    /** A measurable goal: from `measureStart` to `measureTarget`, in `measureUnit`. */
+    measureUnit: text(),
+    measureStart: doublePrecision(),
+    measureTarget: doublePrecision(),
+    measureCurrent: doublePrecision(),
+    completedAt: ts(),
+    sortOrder: real().notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId, t.status)],
+);
+
+export const goalMilestones = pgTable(
+  "goal_milestones",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    goalId: uuid()
+      .notNull()
+      .references(() => goals.id, { onDelete: "cascade" }),
+    userId: owner(),
+    title: text().notNull(),
+    dueDate: date({ mode: "string" }),
+    doneAt: ts(),
+    sortOrder: real().notNull().default(0),
+    createdAt: ts().notNull().defaultNow(),
+  },
+  (t) => [index().on(t.goalId)],
+);
+
+/** Each value logged for a measurable goal, for its progress line. */
+export const goalEntries = pgTable(
+  "goal_entries",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    goalId: uuid()
+      .notNull()
+      .references(() => goals.id, { onDelete: "cascade" }),
+    userId: owner(),
+    value: doublePrecision().notNull(),
+    note: text(),
+    at: ts().notNull().defaultNow(),
+  },
+  (t) => [index().on(t.goalId, t.at)],
+);
+
+export const habits = pgTable(
+  "habits",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    title: text().notNull(),
+    notes: text(),
+    areaId: uuid().references(() => areas.id, { onDelete: "set null" }),
+    goalId: uuid().references(() => goals.id, { onDelete: "set null" }),
+    /** See habitSchedule in packages/core: daily, set weekdays, or N times a week. */
+    schedule: jsonb().$type<{ kind: "daily" } | { kind: "days"; days: number[] } | { kind: "weekly"; times: number }>().notNull(),
+    reminderTime: text(),
+    /** The local day the habit started; streaks don't count earlier days against it. */
+    startDay: date({ mode: "string" }).notNull(),
+    archivedAt: ts(),
+    sortOrder: real().notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index().on(t.userId, t.archivedAt)],
+);
+
+export const habitCheckins = pgTable(
+  "habit_checkins",
+  {
+    habitId: uuid()
+      .notNull()
+      .references(() => habits.id, { onDelete: "cascade" }),
+    userId: owner(),
+    /** The local calendar day it was done. */
+    day: date({ mode: "string" }).notNull(),
+    createdAt: ts().notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.habitId, t.day] }), index().on(t.userId, t.day)],
+);
+
 export const emailOutbox = pgTable(
   "email_outbox",
   {
@@ -401,5 +500,9 @@ export type Reminder = typeof reminders.$inferSelect;
 export type Note = typeof notes.$inferSelect;
 export type Area = typeof areas.$inferSelect;
 export type Document = typeof documents.$inferSelect;
+export type Goal = typeof goals.$inferSelect;
+export type GoalMilestone = typeof goalMilestones.$inferSelect;
+export type GoalEntry = typeof goalEntries.$inferSelect;
+export type Habit = typeof habits.$inferSelect;
 export type OutboxEmail = typeof emailOutbox.$inferSelect;
 export type User = typeof user.$inferSelect;

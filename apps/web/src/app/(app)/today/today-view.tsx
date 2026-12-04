@@ -5,6 +5,7 @@ import { addDays, format, isSameDay, startOfDay } from "date-fns";
 import { ArrowUpRight, Bell, CalendarDays, FileClock, Inbox, Play, Plus, Repeat2, Sparkles, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { HabitCheck, streakLabel, todayString } from "@/components/goals/habits";
 import { PlanDialog } from "@/components/planner/plan-dialog";
 import { useUI } from "@/components/shell/ui-context";
 import { FlightPath, type Waypoint } from "@/components/sky/flight-path";
@@ -15,8 +16,9 @@ import { TaskCheck } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { dueLabel, greeting, timeLabel } from "@/lib/dates";
 import { useMounted } from "@/lib/use-mounted";
-import { useAreas, useEvents, useExpiringDocuments, usePreferences, useReminders, useTasks, useUpdateTask } from "@/lib/queries";
-import type { OccurrenceDTO, TaskDTO } from "@/lib/types";
+import { useAreas, useEvents, useExpiringDocuments, useHabits, usePreferences, useReminders, useTasks, useUpdateTask } from "@/lib/queries";
+import type { HabitDTO, OccurrenceDTO, TaskDTO } from "@/lib/types";
+import { isDueOn } from "@lifepilot/core/habits";
 
 function useNow(intervalMs = 60_000) {
   const [now, setNow] = useState(() => new Date());
@@ -67,6 +69,7 @@ function TodayLive({ firstName }: { firstName: string }) {
   const { data: inbox } = useTasks("inbox");
   const { data: events } = useEvents(today, weekEnd);
   const { data: reminders } = useReminders();
+  const { data: habits } = useHabits();
   const update = useUpdateTask();
 
   const todaysEvents = useMemo(
@@ -107,10 +110,12 @@ function TodayLive({ firstName }: { firstName: string }) {
     }
     for (const r of reminders?.active ?? []) {
       const d = new Date(r.remindAt);
+      // A habit's nudge won't fire once the habit is done today.
+      if (r.habitId && habits?.find((h) => h.id === r.habitId)?.recent.includes(format(today, "yyyy-MM-dd"))) continue;
       if (r.status === "pending" && isSameDay(d, today) && !r.eventId) w.push({ id: `rem-${r.id}`, title: r.title, start: d, kind: "reminder" });
     }
     return w;
-  }, [todaysEvents, dueToday, reminders, today]);
+  }, [todaysEvents, dueToday, reminders, habits, today]);
 
   const open = (dueToday ?? []).filter((t) => t.status !== "completed");
   const focus = useMemo(
@@ -235,6 +240,8 @@ function TodayLive({ firstName }: { firstName: string }) {
         </section>
 
         <div className="flex flex-col gap-3 lg:col-span-5">
+          <TodayHabits />
+
           {/* Coming up */}
           <section className="veil p-3 sm:p-4" aria-labelledby="coming-up">
             <div className="flex items-center justify-between px-3 pt-1 pb-2">
@@ -448,3 +455,51 @@ function buildComingUp(events: OccurrenceDTO[], tasks: TaskDTO[], now: Date): Co
     .map((i) => (i.kind === "deadline" && i.time === "Due" ? { ...i, sub: undefined } : i));
 }
 
+
+/** Today's habits, ticked off in place. Hidden until there's a habit due. */
+function TodayHabits() {
+  const { data: habits } = useHabits();
+  const today = todayString();
+  const due = (habits ?? []).filter(
+    (h: HabitDTO) =>
+      h.recent.includes(today) ||
+      (isDueOn(h.schedule, today) && (h.schedule.kind !== "weekly" || (h.stats.week?.done ?? 0) < h.schedule.times)),
+  );
+  if (!due.length) return null;
+  const done = due.filter((h) => h.recent.includes(today)).length;
+  return (
+    <section className="veil p-3 sm:p-4" aria-labelledby="today-habits">
+      <div className="flex items-center justify-between px-3 pt-1 pb-2">
+        <h2 id="today-habits" className="text-[15px] font-semibold">
+          Habits
+          <span className="ml-2 text-[13px] font-normal text-fg-faint tabular">
+            {done === due.length ? "all done" : `${done} of ${due.length}`}
+          </span>
+        </h2>
+        <Link href="/goals" className="inline-flex items-center gap-0.5 text-[13px] text-fg-muted hover:text-fg">
+          Goals
+          <ArrowUpRight className="size-3.5" />
+        </Link>
+      </div>
+      <ul className="flex flex-col">
+        {due.map((h) => {
+          const isDone = h.recent.includes(today);
+          const streak = streakLabel(h);
+          return (
+            <li key={h.id} className="flex items-center gap-3 rounded-[12px] px-3 py-2">
+              <HabitCheck habit={h} today={today} size={26} />
+              <span className={cn("min-w-0 flex-1 truncate text-[14.5px] transition-colors", isDone && "text-fg-faint")}>{h.title}</span>
+              {h.schedule.kind === "weekly" ? (
+                <span className="text-xs text-fg-faint tabular">
+                  {Math.min(h.stats.week?.done ?? 0, h.schedule.times)}/{h.schedule.times} this week
+                </span>
+              ) : streak ? (
+                <span className="text-xs text-fg-faint tabular">{streak}</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

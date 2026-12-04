@@ -13,7 +13,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { TaskCheck } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { dueLabel, fromInputs, toDateInput, toTimeInput } from "@/lib/dates";
-import { useAreas, useCreateTask, useDeleteTask, useTask, useUpdateTask } from "@/lib/queries";
+import { useAreas, useCreateTask, useDeleteTask, useGoals, useTask, useUpdateTask } from "@/lib/queries";
 import type { SubtaskDTO, TaskDTO } from "@/lib/types";
 
 export function TaskSheet() {
@@ -41,6 +41,7 @@ function TaskEditor({ task, onClose }: { task: TaskDTO; onClose: () => void }) {
   const del = useDeleteTask();
   const { openEvent, openTask } = useUI();
   const { data: areas } = useAreas();
+  const { data: goals } = useGoals();
   const [title, setTitle] = useState(task.title);
   const [notes, setNotes] = useState(task.notes ?? "");
   const [tagDraft, setTagDraft] = useState("");
@@ -208,7 +209,7 @@ function TaskEditor({ task, onClose }: { task: TaskDTO; onClose: () => void }) {
               </Select>
             )}
           </Field>
-          <Field label="Area" className="col-span-2">
+          <Field label="Area" className={goals?.length || task.goalId ? undefined : "col-span-2"}>
             {(p) => (
               <Select {...p} value={task.areaId ?? ""} onChange={(e) => save({ areaId: e.target.value || null })}>
                 <option value="">No area</option>
@@ -220,6 +221,21 @@ function TaskEditor({ task, onClose }: { task: TaskDTO; onClose: () => void }) {
               </Select>
             )}
           </Field>
+          {goals?.length || task.goalId ? (
+            <Field label="Goal">
+              {(p) => (
+                <Select {...p} value={task.goalId ?? ""} onChange={(e) => save({ goalId: e.target.value || null })}>
+                  <option value="">No goal</option>
+                  {goals?.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}
+                    </option>
+                  ))}
+                  {task.goalId && !goals?.some((g) => g.id === task.goalId) ? <option value={task.goalId}>A finished goal</option> : null}
+                </Select>
+              )}
+            </Field>
+          ) : null}
         </div>
 
         {!done ? (

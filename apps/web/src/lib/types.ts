@@ -1,5 +1,6 @@
+import type { HabitSchedule, HabitStats } from "@lifepilot/core/habits";
 import type { DocumentFinding, FindingKind } from "@lifepilot/core/schemas";
-import type { Area, Document as DocumentRow, Note, Reminder, Task, Event as EventRow } from "@lifepilot/db/schema";
+import type { Area, Document as DocumentRow, Goal, GoalEntry, GoalMilestone, Habit, Note, Reminder, Task, Event as EventRow } from "@lifepilot/db/schema";
 import type { Wire } from "./api";
 
 export type TaskDTO = Wire<Omit<Task, "search">> & { subtasks: Wire<Omit<Task, "search">>[] };
@@ -57,3 +58,25 @@ export interface ExpiringDocumentDTO {
   expiresOn: string;
   daysLeft: number;
 }
+
+export type HabitDTO = Wire<Omit<Habit, "schedule">> & {
+  schedule: HabitSchedule;
+  stats: HabitStats;
+  /** Days with a check-in over the last five weeks, oldest first. */
+  recent: string[];
+};
+
+export type GoalPace = "ahead" | "on_track" | "behind" | "overdue";
+export type GoalDTO = Wire<Goal> & {
+  measure: { unit: string; start: number; target: number } | null;
+  progress: number | null;
+  pace: GoalPace | null;
+  startedOn: string;
+  counts: { milestones: number; milestonesDone: number; tasks: number; tasksDone: number };
+};
+export type GoalDetailDTO = GoalDTO & {
+  milestones: Wire<GoalMilestone>[];
+  tasks: { id: string; title: string; status: Task["status"]; dueAt: string | null; completedAt: string | null }[];
+  entries: Wire<GoalEntry>[];
+  habits: HabitDTO[];
+};

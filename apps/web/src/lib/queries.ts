@@ -10,6 +10,9 @@ import type {
   DocumentDetailDTO,
   ExpiringDocumentDTO,
   EventDTO,
+  GoalDetailDTO,
+  GoalDTO,
+  HabitDTO,
   NoteDTO,
   OccurrenceDTO,
   PlanDTO,
@@ -35,6 +38,11 @@ export const keys = {
   documentList: (category: string, q: string) => ["documents", "list", category, q] as const,
   document: (id: string) => ["documents", "one", id] as const,
   expiring: ["documents", "expiring"] as const,
+  habits: ["habits"] as const,
+  habitList: (archived: boolean) => ["habits", archived] as const,
+  goals: ["goals"] as const,
+  goalList: (status: string) => ["goals", "list", status] as const,
+  goal: (id: string) => ["goals", "one", id] as const,
 };
 
 const onError = (e: unknown) => toast.error(e instanceof ApiError ? e.message : "Something went wrong.");
@@ -45,6 +53,7 @@ function invalidateTime(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: keys.events });
   qc.invalidateQueries({ queryKey: keys.reminders });
   qc.invalidateQueries({ queryKey: keys.plan });
+  qc.invalidateQueries({ queryKey: keys.goals });
 }
 
 // ── Tasks ────────────────────────────────────────────────────────────────
@@ -409,5 +418,123 @@ export function useOcrLanguages() {
     queryKey: ["ocr-languages"],
     queryFn: () => api<{ languages: OcrLanguageOption[]; reportedAt: string | null }>("/documents/languages"),
     staleTime: 5 * 60_000,
+  });
+}
+
+// ── Habits ───────────────────────────────────────────────────────────────
+export function useHabits(archived = false) {
+  return useQuery<HabitDTO[]>({
+    queryKey: keys.habitList(archived),
+    queryFn: ({ signal }) => api<{ habits: HabitDTO[] }>(`/habits${archived ? "?archived=1" : ""}`, { signal }).then((r) => r.habits),
+  });
+}
+
+/** Habits feed goals and reminders, so both refresh when one changes. */
+function invalidateHabits(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: keys.habits });
+  qc.invalidateQueries({ queryKey: keys.goals });
+  qc.invalidateQueries({ queryKey: keys.reminders });
+}
+
+export function useSaveHabit() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: string; body: Record<string, unknown> }) =>
+      api<{ habit: HabitDTO }>(id ? `/habits/${id}` : "/habits", { method: id ? "PATCH" : "POST", body }).then((r) => r.habit),
+    onSuccess: () => invalidateHabits(qc),
+    onError,
+  });
+}
+
+export function useDeleteHabit() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/habits/${id}`, { method: "DELETE" }),
+    onSuccess: () => invalidateHabits(qc),
+    onError,
+  });
+}
+
+/** Ticks a day on or off. The tick shows at once; the server's numbers follow. */
+export function useCheckIn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, day, done }: { id: string; day: string; done: boolean }) =>
+      api<{ habit: HabitDTO }>(`/habits/${id}/checkins`, { method: done ? "POST" : "DELETE", body: { day } }).then((r) => r.habit),
+    onMutate: async ({ id, day, done }) => {
+      await qc.cancelQueries({ queryKey: keys.habitList(false) });
+      const prev = qc.getQueryData<HabitDTO[]>(keys.habitList(false));
+      qc.setQueryData<HabitDTO[]>(keys.habitList(false), (list) =>
+        list?.map((h) =>
+          h.id !== id
+            ? h
+            : { ...h, recent: done ? [...new Set([...h.recent, day])].sort() : h.recent.filter((d) => d !== day) },
+        ),
+      );
+      return { prev };
+    },
+    onError: (e, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(keys.habitList(false), ctx.prev);
+      onError(e);
+    },
+    onSettled: () => invalidateHabits(qc),
+  });
+}
+
+// ── Goals ────────────────────────────────────────────────────────────────
+export function useGoals(status: "active" | "done" | "dropped" | "all" = "active") {
+  return useQuery<GoalDTO[]>({
+    queryKey: keys.goalList(status),
+    queryFn: ({ signal }) => api<{ goals: GoalDTO[] }>(`/goals?status=${status}`, { signal }).then((r) => r.goals),
+  });
+}
+
+export function useGoal(id: string | null) {
+  return useQuery<GoalDetailDTO>({
+    queryKey: keys.goal(id ?? ""),
+    queryFn: ({ signal }) => api<{ goal: GoalDetailDTO }>(`/goals/${id}`, { signal }).then((r) => r.goal),
+    enabled: Boolean(id),
+  });
+}
+
+function invalidateGoals(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: keys.goals });
+  qc.invalidateQueries({ queryKey: keys.habits });
+  qc.invalidateQueries({ queryKey: keys.tasks });
+}
+
+export function useSaveGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: string; body: Record<string, unknown> }) =>
+      api<{ goal: GoalDetailDTO }>(id ? `/goals/${id}` : "/goals", { method: id ? "PATCH" : "POST", body }).then((r) => r.goal),
+    onSuccess: (g) => {
+      qc.setQueryData(keys.goal(g.id), g);
+      invalidateGoals(qc);
+    },
+    onError,
+  });
+}
+
+export function useDeleteGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/goals/${id}`, { method: "DELETE" }),
+    onSuccess: () => invalidateGoals(qc),
+    onError,
+  });
+}
+
+/** Milestones and measurements: any call under /goals/:id that answers with the goal. */
+export function useGoalPart(goalId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ path, method, body }: { path: string; method: "POST" | "PATCH" | "DELETE"; body?: unknown }) =>
+      api<{ goal: GoalDetailDTO }>(`/goals/${goalId}/${path}`, { method, body }).then((r) => r.goal),
+    onSuccess: (g) => {
+      qc.setQueryData(keys.goal(g.id), g);
+      qc.invalidateQueries({ queryKey: ["goals", "list"] });
+    },
+    onError,
   });
 }
