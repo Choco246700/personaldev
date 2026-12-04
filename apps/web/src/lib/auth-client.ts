@@ -5,4 +5,6 @@ import { createAuthClient } from "better-auth/react";
 
 export const authClient = createAuthClient({
   plugins: [passkeyClient()],
+  // Lets a new account start in the visitor's time zone (see databaseHooks in server/auth.ts).
+  fetchOptions: { headers: { "x-timezone": Intl.DateTimeFormat().resolvedOptions().timeZone } },
 });

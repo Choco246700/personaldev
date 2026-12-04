@@ -29,8 +29,19 @@ const SECTIONS = [
   ["data", "Your data"],
 ] as const;
 
-export function SettingsView({ user }: { user: { name: string; email: string } }) {
+type SettingsUser = { name: string; email: string; emailVerified: boolean };
+
+export function SettingsView({ user }: { user: SettingsUser }) {
   const { data: prefs } = usePreferences();
+  // Arriving from the link in a confirmation email.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("email") === "confirmed" && !q.get("error")) toast.success("Email confirmed. Reminders can reach you by email now.");
+    else if (q.get("error")) toast.error("That confirmation link has expired or was already used. Send a new one under Notifications.");
+    else return;
+    window.history.replaceState(null, "", `${window.location.pathname}#notifications`);
+    document.getElementById("notifications")?.scrollIntoView();
+  }, []);
   return (
     <div className="mx-auto grid max-w-[1080px] grid-cols-1 gap-3 lg:grid-cols-[220px_1fr]">
       <nav aria-label="Settings sections" className="hidden lg:block">
@@ -50,7 +61,7 @@ export function SettingsView({ user }: { user: { name: string; email: string } }
           <>
             <Day prefs={prefs} />
             <SkySection />
-            <Notifications prefs={prefs} />
+            <Notifications prefs={prefs} user={user} />
           </>
         ) : (
           <div className="mt-10 h-64 animate-pulse rounded-[16px] bg-well" />
@@ -215,13 +226,42 @@ function SkySection() {
   );
 }
 
-function Notifications({ prefs }: { prefs: Preferences }) {
+function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser }) {
   const update = useUpdatePreferences();
   const mounted = useMounted();
   const permission = mounted && typeof Notification !== "undefined" ? Notification.permission : "default";
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  async function sendConfirmation() {
+    setSending(true);
+    const { error } = await authClient.sendVerificationEmail({ email: user.email, callbackURL: "/settings?email=confirmed" });
+    setSending(false);
+    if (error) return toast.error(error.status === 429 ? "A few links were sent already. Wait 15 minutes before asking again." : "Couldn't send the link. Try again.");
+    setSent(true);
+  }
+
   return (
-    <Section id="notifications" title="Notifications" description="Reminders always appear inside LifePilot. Browser notifications reach you while LifePilot is open in another tab. Phone push notifications arrive with the mobile app.">
+    <Section id="notifications" title="Notifications" description="Reminders always appear inside LifePilot. Browser notifications reach you while it’s open in another tab; email reaches you when it isn’t. Phone push notifications arrive with the mobile app.">
       <div className="divide-y divide-line">
+        <Row
+          label="Email reminders"
+          hint={
+            user.emailVerified
+              ? `Sent to ${user.email} when a reminder comes due and LifePilot isn’t open.`
+              : sent
+                ? `Link sent to ${user.email}. Open it to start getting reminders by email. Not in your inbox? Check Spam, or the Promotions tab in Gmail.`
+                : `Confirm ${user.email} first, so reminders only go to an address that’s yours.`
+          }
+        >
+          {user.emailVerified ? (
+            <Switch label="Email reminders" checked={prefs.emailReminders} onCheckedChange={(v) => update.mutate({ emailReminders: v })} />
+          ) : (
+            <Button size="sm" onClick={sendConfirmation} loading={sending}>
+              {sent ? "Send again" : "Send confirmation link"}
+            </Button>
+          )}
+        </Row>
         <Row label="Browser notifications" hint={permission === "denied" ? "Blocked in your browser's site settings" : undefined}>
           <Switch
             label="Browser notifications"
@@ -235,7 +275,7 @@ function Notifications({ prefs }: { prefs: Preferences }) {
             }}
           />
         </Row>
-        <Row label="Quiet hours" hint="No browser notifications in this window. Reminders still wait for you in the app.">
+        <Row label="Quiet hours" hint="No notifications or reminder emails in this window. Emails go out when it ends, and reminders wait for you in the app.">
           <Input type="time" aria-label="Quiet from" className="w-32" defaultValue={prefs.quietStart ?? ""} onBlur={(e) => update.mutate({ quietStart: e.target.value || null })} />
           <span className="text-fg-faint">to</span>
           <Input type="time" aria-label="Quiet until" className="w-32" defaultValue={prefs.quietEnd ?? ""} onBlur={(e) => update.mutate({ quietEnd: e.target.value || null })} />

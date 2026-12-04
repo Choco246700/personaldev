@@ -15,6 +15,13 @@
       "when": 1796338138311,
       "tag": "0001_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796339748598,
+      "tag": "0002_email_outbox",
+      "breakpoints": true
     }
   ]
 }

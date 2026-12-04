@@ -315,6 +315,36 @@ export const documents = pgTable(
   ],
 );
 
+export const emailStatus = pgEnum("email_status", ["queued", "sending", "sent", "failed"]);
+
+/**
+ * Emails waiting to be sent, and a short record of those sent. The web app
+ * writes them; the Python worker delivers them over SMTP. Bodies are cleared
+ * once sent, so reset links don't linger.
+ */
+export const emailOutbox = pgTable(
+  "email_outbox",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: text().references(() => user.id, { onDelete: "cascade" }),
+    toAddress: text().notNull(),
+    /** password_reset | verify_email | reminder | test */
+    kind: text().notNull(),
+    subject: text().notNull(),
+    textBody: text(),
+    htmlBody: text(),
+    status: emailStatus().notNull().default("queued"),
+    attempts: integer().notNull().default(0),
+    /** Not sent before this time: quiet hours, or a pause before retrying. */
+    notBefore: ts().notNull().defaultNow(),
+    lockedAt: ts(),
+    sentAt: ts(),
+    error: text(),
+    createdAt: ts().notNull().defaultNow(),
+  },
+  (t) => [index().on(t.status, t.notBefore), index().on(t.userId)],
+);
+
 export const preferences = pgTable("preferences", {
   userId: text()
     .primaryKey()
@@ -357,4 +387,5 @@ export type Reminder = typeof reminders.$inferSelect;
 export type Note = typeof notes.$inferSelect;
 export type Area = typeof areas.$inferSelect;
 export type Document = typeof documents.$inferSelect;
+export type OutboxEmail = typeof emailOutbox.$inferSelect;
 export type User = typeof user.$inferSelect;

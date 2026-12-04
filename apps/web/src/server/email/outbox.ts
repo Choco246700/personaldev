@@ -1,0 +1,51 @@
+import "server-only";
+import { emailOutbox } from "@lifepilot/db";
+import { and, eq, gt, sql } from "drizzle-orm";
+import { db } from "../db";
+import type { RenderedEmail } from "./templates";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export type EmailKind = "password_reset" | "verify_email" | "account_exists" | "reminder" | "test";
+
+/**
+ * Queues an email for the Python worker to send, and wakes it. Inside a
+ * transaction the email is only queued if the transaction commits.
+ */
+export async function enqueueEmail(
+  email: RenderedEmail & { to: string; kind: EmailKind; userId?: string | null; notBefore?: Date },
+  tx: Tx | typeof db = db,
+) {
+  const [row] = await tx
+    .insert(emailOutbox)
+    .values({
+      userId: email.userId ?? null,
+      toAddress: email.to,
+      kind: email.kind,
+      subject: email.subject,
+      textBody: email.text,
+      htmlBody: email.html,
+      notBefore: email.notBefore ?? new Date(),
+    })
+    .returning({ id: emailOutbox.id });
+  // NOTIFY inside a transaction is delivered on commit.
+  await tx.execute(sql`select pg_notify('email_jobs', ${row!.id})`);
+  return row!.id;
+}
+
+/**
+ * Whether an email of this kind was queued for this user in the last few
+ * seconds. Used so a double click, or signing up and then signing in straight
+ * away, doesn't send the same link twice.
+ */
+export async function queuedRecently(userId: string, kind: EmailKind, withinSeconds: number) {
+  const since = new Date(Date.now() - withinSeconds * 1000);
+  const [row] = await db
+    .select({ id: emailOutbox.id })
+    .from(emailOutbox)
+    .where(and(eq(emailOutbox.userId, userId), eq(emailOutbox.kind, kind), gt(emailOutbox.createdAt, since)))
+    .limit(1);
+  return Boolean(row);
+}
+
+export const appUrl = () => (process.env.BETTER_AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");

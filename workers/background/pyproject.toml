@@ -1,0 +1,28 @@
+[project]
+name = "lifepilot-worker"
+version = "0.1.0"
+description = "LifePilot background worker: reads documents, sends email, fires reminders."
+requires-python = ">=3.12"
+dependencies = [
+  "cryptography>=44",
+  "pillow>=11",
+  "psycopg[binary]>=3.2",
+  "pypdfium2>=4.30",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "aiosmtpd>=1.4"]
+
+[project.scripts]
+lifepilot-worker = "lifepilot_worker.main:main"
+lifepilot-mailbox = "lifepilot_worker.mailbox:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lifepilot_documents", "src/lifepilot_mail", "src/lifepilot_worker"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

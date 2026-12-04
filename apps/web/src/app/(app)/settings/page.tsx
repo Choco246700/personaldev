@@ -6,5 +6,5 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  return <SettingsView user={{ name: user.name, email: user.email }} />;
+  return <SettingsView user={{ name: user.name, email: user.email, emailVerified: user.emailVerified }} />;
 }

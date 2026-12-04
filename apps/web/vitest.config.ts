@@ -20,6 +20,8 @@ export default defineConfig({
       // A throwaway key and folder: test files never mix with real ones.
       DOCUMENTS_KEY: Buffer.alloc(32, 7).toString("base64"),
       STORAGE_DIR: mkdtempSync(path.join(tmpdir(), "lifepilot-test-")),
+      BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-0123",
+      BETTER_AUTH_URL: "http://localhost:3000",
     },
     fileParallelism: false,
     testTimeout: 20_000,

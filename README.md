@@ -11,7 +11,7 @@ This repository holds the landing page, the Phase 1 web app, and Phase 2's docum
 | `apps/web` | Next.js app: landing page, signed-in app, and the `/api/v1` JSON API |
 | `packages/core` | Platform-free logic shared with the future mobile app: input schemas, the natural-language capture parser, the day planner, the sky engine, recurrence and time-zone helpers |
 | `packages/db` | Drizzle schema, migrations and the database client |
-| `workers/documents` | Python worker that reads uploaded documents: text, OCR, dates, category and a preview image |
+| `workers/background` | Python background worker: reads uploaded documents (text, OCR, dates, previews), sends email over SMTP, and fires reminders while the app is closed |
 
 ## Requirements
 
@@ -27,11 +27,30 @@ createdb lifepilot
 cp apps/web/.env.example apps/web/.env.local   # then fill in BETTER_AUTH_SECRET and DOCUMENTS_KEY
                                                   # (each: openssl rand -base64 32) and STORAGE_DIR
 DATABASE_URL=postgres://localhost:5432/lifepilot pnpm db:migrate
-pnpm dev                                          # http://localhost:3000
-pnpm worker                                       # in a second terminal: reads uploaded documents
+pnpm dev                                          # http://localhost:3000, plus the worker (documents, email, reminders)
+pnpm mailbox                                      # optional second terminal: catches outgoing email locally instead of sending it
 ```
 
-Without the worker, uploads are stored but stay at "Reading…" until it runs; it catches up on anything queued.
+`pnpm dev` runs the web app and the Python worker together, each line labelled `web` or `worker`. Use `pnpm dev:web` and `pnpm worker` to run them separately. Without the worker, uploads stay at "Reading…", emails stay queued, and reminders only appear while the app is open. It catches up on everything when it starts.
+
+### Email
+
+The Python worker sends email over SMTP, so there's no email service to sign up for. In development, `pnpm mailbox` runs a local SMTP server that keeps every email in `.data/mail` (as `.eml` and `.html`) and prints the links in it; nothing reaches a real inbox.
+
+To send real email for free, use an existing email account. With Gmail: turn on 2-step verification, create an app password at https://myaccount.google.com/apppasswords, then set:
+
+```sh
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_USER=you@gmail.com
+SMTP_PASSWORD="the 16-character app password"
+SMTP_FROM="LifePilot <you@gmail.com>"
+```
+
+Gmail allows about 500 emails a day from a personal account, and `SMTP_FROM` must be that account's address. Moving to a paid provider later is only a change of these variables.
+
+What's sent: a confirmation link on sign-up (an account can't be signed in to until its email is confirmed; the link signs it in), a note to the owner when someone tries to sign up with an address that already has an account (the form answers the same either way, so it can't be used to find out who has one), password reset links (valid for an hour, usable once; a reset signs out every device), and reminders that come due while LifePilot isn't open. Reminder emails only go to confirmed addresses, respect quiet hours, and can be turned off in Settings. An open tab gets two minutes to show a reminder before it's emailed, so nobody gets both.
 
 `DOCUMENTS_KEY` encrypts every stored file. Back it up somewhere safe: if it's lost, the stored files can't be opened.
 
@@ -50,7 +69,7 @@ The web tests run the server services against a real database. They create and d
 createdb lifepilot_test
 DATABASE_URL=postgres://localhost:5432/lifepilot_test pnpm db:migrate
 pnpm --filter @lifepilot/web test       # set TEST_DATABASE_URL to use another database
-pnpm test:worker                        # date finding, encryption, PDF text and OCR (needs Tesseract)
+pnpm test:worker                        # documents, OCR, encryption and email delivery (needs Tesseract and the test database)
 ```
 
 ## How a few things work
@@ -60,12 +79,13 @@ pnpm test:worker                        # date finding, encryption, PDF text and
 - **Planning.** `planDay` is deterministic and makes no AI calls. It fits tasks around events with buffers, splits long tasks into focus blocks with breaks, keeps part of the free time open (25% by default), and gives a reason for every block. A plan changes nothing until the user accepts it.
 - **The sky.** `skyAt(hour)` blends gradient stops in OKLab. The app switches to its night treatment based on how bright the sky actually is, so text contrast holds at dawn and dusk. A small inline script paints the right sky before the page hydrates.
 - **Documents.** An upload is checked by its first bytes (PDF, JPEG, PNG, WebP or plain text only), encrypted with AES-256-GCM and written under `STORAGE_DIR`; the database row is queued and Postgres `NOTIFY` wakes the worker. The worker decrypts it, takes embedded text from PDFs or runs Tesseract on scans and photos, and looks for dates by the words written before them ("Date of expiry", "payable by", "runs from … to …"). Dates of birth are skipped. What it finds is shown as suggestions: reminders and the expiry date are only set when the user picks them. Several workers can run at once; each claims a job with `SKIP LOCKED`, and a job is tried three times before it is marked as failed.
+- **Email.** The web app writes each email to an `email_outbox` table and `NOTIFY`s the worker, which sends it over SMTP. If the mail server is down or rate-limits, it retries after 1 minute, 5 minutes, 30 minutes, 2 hours and 6 hours; an address the server refuses is marked failed at once. Bodies are deleted once sent, so reset links don't stay in the database. Every 30 seconds the worker calls `POST /api/internal/tick` (authenticated with `WORKER_SECRET`), which fires due reminders with the same rules the app uses (repeats, event reminders) and queues their emails.
 - **Security.** Mutating API calls must come from the app's own origin. Sign-in and sign-up are rate-limited. Every query is scoped to the signed-in user. Data export and account deletion are recorded in the audit log, and the deletion record keeps no personal details.
 
 ## Not built yet
 
-- Reminders appear inside the app and as browser notifications only. Push and email delivery are still to come.
+- Reminders reach you in the app, as browser notifications, and by email. Phone push notifications come with the mobile app.
 - Files are stored on the server's disk. Running more than one web server needs shared storage such as S3, which isn't wired up yet.
 - OCR reads English text. Other languages need their Tesseract language packs and `OCR_LANGS` (for example `eng+fra`).
-- There is no password reset or email verification yet, because no email provider is configured. Passkeys work.
+- Email from a personal Gmail account is fine for a small number of users. Past a few hundred emails a day, or to send from your own domain with SPF and DKIM set up, you'll want a proper sending service.
 - Still to come: the assistant (answering questions from your own documents with sources), goals and habits, finances, family sharing, and the Expo mobile app.

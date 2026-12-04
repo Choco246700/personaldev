@@ -1,20 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
-import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { CheckEmail, CONFIRM_CALLBACK } from "../check-email";
 
 export function SignUpForm() {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const tooShort = password.length > 0 && password.length < 10;
 
   async function submit(e: React.FormEvent) {
@@ -22,22 +21,25 @@ export function SignUpForm() {
     if (password.length < 10) return setError("Use at least 10 characters for your password.");
     setError(null);
     setPending(true);
-    const { error } = await authClient.signUp.email({ name: name.trim(), email: email.trim(), password });
+    // The account's time zone travels in a header (see lib/auth-client.ts).
+    const { error } = await authClient.signUp.email({ name: name.trim(), email: email.trim(), password, callbackURL: CONFIRM_CALLBACK });
+    setPending(false);
     if (error) {
-      setPending(false);
       setError(
-        error.code === "USER_ALREADY_EXISTS" || error.status === 422
-          ? "An account with this email already exists. Sign in instead."
-          : error.status === 429
+        error.status === 429
             ? "Too many attempts. Wait a minute, then try again."
             : (error.message ?? "Couldn't create the account."),
       );
       return;
     }
-    // Start the account in the visitor's own time zone.
-    await api("/preferences", { method: "PATCH", body: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } }).catch(() => {});
-    router.replace("/today");
-    router.refresh();
+    // The same answer whether or not the address already has an account; if it
+    // does, its owner gets an email saying so instead.
+    setPassword("");
+    setSentTo(email.trim());
+  }
+
+  if (sentTo) {
+    return <CheckEmail email={sentTo} lead="Your account is almost ready." back={{ label: "Use a different email", onClick: () => setSentTo(null) }} />;
   }
 
   return (

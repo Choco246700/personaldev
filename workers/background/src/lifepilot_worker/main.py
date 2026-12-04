@@ -1,0 +1,73 @@
+"""
+LifePilot's background worker: reads uploaded documents, sends email, and
+keeps reminders firing when nobody has the app open. One process, one thread
+per job; run several processes and they share the work safely.
+
+    pnpm worker      (from the repository root)
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import sys
+import threading
+
+from lifepilot_documents.jobs import DocumentWorker
+from lifepilot_documents.reader import OcrConfig
+from lifepilot_documents.sealed import Storage, load_key
+from lifepilot_mail.outbox import MailWorker
+from lifepilot_mail.sender import SmtpConfig
+
+from .ticker import Ticker
+
+log = logging.getLogger("lifepilot")
+
+
+def main() -> None:
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+    dsn = os.environ.get("DATABASE_URL")
+    root = os.environ.get("STORAGE_DIR")
+    if not dsn or not root:
+        sys.exit("Set DATABASE_URL and STORAGE_DIR (and DOCUMENTS_KEY). From the repository root, `pnpm worker` loads apps/web/.env.local.")
+    app_url = os.environ.get("APP_URL") or os.environ.get("BETTER_AUTH_URL") or "http://localhost:3000"
+    stop = threading.Event()
+
+    jobs: list[tuple[str, object]] = [
+        ("documents", DocumentWorker(dsn, Storage(root, load_key(os.environ.get("DOCUMENTS_KEY"))), OcrConfig(), stop)),
+        ("mail", MailWorker(dsn, SmtpConfig.from_env(), app_url, stop)),
+    ]
+    secret = os.environ.get("WORKER_SECRET")
+    if secret:
+        jobs.append(("ticker", Ticker(app_url, secret, stop)))
+    else:
+        log.warning("WORKER_SECRET isn't set, so reminders aren't fired or emailed while the app is closed.")
+
+    def run(name: str, job: object) -> None:
+        try:
+            job.run()  # type: ignore[attr-defined]
+        except Exception:
+            log.exception("%s stopped with an error; stopping the worker so it can be restarted", name)
+            stop.set()
+
+    threads = [threading.Thread(target=run, args=job, name=job[0], daemon=True) for job in jobs]
+
+    def on_signal(*_: object) -> None:
+        log.info("stopping")
+        stop.set()
+
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+    for t in threads:
+        t.start()
+    while not stop.wait(1):
+        pass
+    for t in threads:
+        t.join(timeout=20)
+    # A job that crashed exits non-zero, so a process manager restarts the worker.
+    sys.exit(0 if all(not t.is_alive() for t in threads) else 1)
+
+
+if __name__ == "__main__":
+    main()

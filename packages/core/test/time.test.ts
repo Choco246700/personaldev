@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { occurrencesBetween } from "../src/recurrence";
-import { atTimeIn, dayRangeIn, fromWallClock, wallClock } from "../src/time";
+import { atTimeIn, dayRangeIn, fromWallClock, wallClock, quietUntil } from "../src/time";
 
 describe("time zones", () => {
   it("finds the user's day boundaries regardless of server zone", () => {
@@ -32,5 +32,22 @@ describe("time zones", () => {
       "2026-03-30T08:00:00.000Z",
       "2026-04-06T08:00:00.000Z",
     ]);
+  });
+});
+
+describe("quietUntil", () => {
+  const at = (iso: string) => new Date(iso);
+  it("handles windows that wrap past midnight", () => {
+    // Accra is UTC+0.
+    expect(quietUntil(at("2026-12-03T23:10:00Z"), "Africa/Accra", "22:30", "06:30")?.toISOString()).toBe("2026-12-04T06:30:00.000Z");
+    expect(quietUntil(at("2026-12-04T03:00:00Z"), "Africa/Accra", "22:30", "06:30")?.toISOString()).toBe("2026-12-04T06:30:00.000Z");
+    expect(quietUntil(at("2026-12-04T06:30:00Z"), "Africa/Accra", "22:30", "06:30")).toBeNull();
+    expect(quietUntil(at("2026-12-04T12:00:00Z"), "Africa/Accra", "22:30", "06:30")).toBeNull();
+  });
+  it("handles same-day windows, zones and no quiet hours", () => {
+    expect(quietUntil(at("2026-12-04T13:30:00Z"), "Africa/Accra", "13:00", "14:00")?.toISOString()).toBe("2026-12-04T14:00:00.000Z");
+    // 23:30 in New York (UTC-5) is 04:30 UTC the next day; quiet ends 07:00 New York = 12:00 UTC.
+    expect(quietUntil(at("2026-12-05T04:30:00Z"), "America/New_York", "22:00", "07:00")?.toISOString()).toBe("2026-12-05T12:00:00.000Z");
+    expect(quietUntil(at("2026-12-04T03:00:00Z"), "Africa/Accra", null, null)).toBeNull();
   });
 });

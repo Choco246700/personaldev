@@ -1,21 +1,15 @@
 """
-The document worker.
+Reads uploaded documents.
 
 Waits for uploads (Postgres LISTEN on `document_jobs`, with a poll as a
 fallback), claims one queued document at a time with SKIP LOCKED so several
 workers can run side by side, reads it, and stores what it found.
-
-Run it with the web app's environment:
-
-    uv run --env-file ../../apps/web/.env.local lifepilot-documents
 """
 
 from __future__ import annotations
 
 import logging
-import os
-import signal
-import sys
+import threading
 import time
 
 import psycopg
@@ -24,13 +18,13 @@ from psycopg.types.json import Jsonb
 
 from .findings import find_dates, guess_category
 from .reader import OcrConfig, UnreadableDocument, read_document
-from .sealed import Storage, load_key
+from .sealed import Storage
 
 log = logging.getLogger("lifepilot.documents")
 
 MAX_ATTEMPTS = 3
 STALE_AFTER = "10 minutes"
-POLL_SECONDS = 20
+POLL_SECONDS = 10
 
 CLAIM = f"""
 update documents set status = 'processing', locked_at = now(), attempts = attempts + 1
@@ -53,17 +47,21 @@ where status = 'processing' and attempts >= {MAX_ATTEMPTS} and locked_at < now()
 """
 
 
-class Worker:
-    def __init__(self, dsn: str, storage: Storage, ocr: OcrConfig):
+class DocumentWorker:
+    def __init__(self, dsn: str, storage: Storage, ocr: OcrConfig, stop: threading.Event):
         self.dsn = dsn
         self.storage = storage
         self.ocr = ocr
-        self.stopping = False
+        self.stop = stop
+
+    @property
+    def stopping(self) -> bool:
+        return self.stop.is_set()
 
     def run(self) -> None:
         with psycopg.connect(self.dsn, autocommit=True, row_factory=dict_row) as conn:
             conn.execute("listen document_jobs")
-            log.info("ready, waiting for documents")
+            log.info("documents: ready")
             while not self.stopping:
                 conn.execute(ABANDON)
                 while not self.stopping and self.process_one(conn):
@@ -120,23 +118,3 @@ class Worker:
         else:
             # Stays "processing" and is claimed again once the lock goes stale: a built-in pause before retrying.
             conn.execute("update documents set locked_at = now() where id = %s", (doc_id,))
-
-def main() -> None:
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
-    dsn = os.environ.get("DATABASE_URL")
-    root = os.environ.get("STORAGE_DIR")
-    if not dsn or not root:
-        sys.exit("Set DATABASE_URL and STORAGE_DIR (and DOCUMENTS_KEY). Run with --env-file ../../apps/web/.env.local.")
-    worker = Worker(dsn, Storage(root, load_key(os.environ.get("DOCUMENTS_KEY"))), OcrConfig())
-
-    def stop(*_: object) -> None:
-        log.info("stopping after the current document")
-        worker.stopping = True
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    worker.run()
-
-
-if __name__ == "__main__":
-    main()

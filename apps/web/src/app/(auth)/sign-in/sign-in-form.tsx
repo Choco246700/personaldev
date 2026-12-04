@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
+import { CheckEmail, sendConfirmation } from "../check-email";
 
 export function SignInForm() {
   const router = useRouter();
@@ -14,12 +15,21 @@ export function SignInForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<"password" | "passkey" | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setPending("password");
     const { error } = await authClient.signIn.email({ email, password });
+    if (error?.code === "EMAIL_NOT_VERIFIED") {
+      // Only reached with the right password, so it's safe to say the account exists.
+      const sendError = await sendConfirmation(email.trim());
+      setPending(null);
+      if (sendError) return setError(`Confirm your email before signing in. ${sendError}`);
+      setPassword("");
+      return setUnconfirmed(email.trim());
+    }
     setPending(null);
     if (error) {
       setError(error.status === 429 ? "Too many attempts. Wait a minute, then try again." : "That email and password don't match an account.");
@@ -42,6 +52,10 @@ export function SignInForm() {
     router.refresh();
   }
 
+  if (unconfirmed) {
+    return <CheckEmail email={unconfirmed} lead="Confirm your email to start using LifePilot." back={{ label: "Back to sign in", onClick: () => setUnconfirmed(null) }} />;
+  }
+
   return (
     <div className="w-full max-w-sm">
       <h1 className="font-display text-display">Welcome back</h1>
@@ -54,6 +68,9 @@ export function SignInForm() {
         <Field label="Password">
           {(p) => <Input {...p} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}
         </Field>
+        <Link href={email ? `/forgot-password?email=${encodeURIComponent(email)}` as "/forgot-password" : "/forgot-password"} className="-mt-2 self-end text-[13px] text-fg-muted hover:text-fg hover:underline">
+          Forgot your password?
+        </Link>
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
         <Button type="submit" variant="primary" size="lg" loading={pending === "password"} disabled={!email || !password}>
           Sign in

@@ -269,6 +269,8 @@ export const preferencesInput = z.object({
   quietStart: hhmm.nullish(),
   quietEnd: hhmm.nullish(),
   browserNotifications: z.boolean(),
+  /** Email reminders that fire while LifePilot isn't open (only to a confirmed address). */
+  emailReminders: z.boolean(),
   weekStartsOn: z.union([z.literal(0), z.literal(1)]),
 });
 export type Preferences = z.infer<typeof preferencesInput>;
@@ -286,6 +288,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   quietStart: "22:30",
   quietEnd: "06:30",
   browserNotifications: false,
+  emailReminders: true,
   weekStartsOn: 1,
 };
 

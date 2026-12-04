@@ -97,3 +97,25 @@ export function atTimeIn(date: Date, hhmm: string, tz: string): Date {
 export function localTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
+
+/**
+ * If `now` falls inside the quiet hours (local "HH:MM" to "HH:MM", which may
+ * wrap past midnight), the moment they end. Otherwise null.
+ */
+export function quietUntil(now: Date, tz: string, start: string | null | undefined, end: string | null | undefined): Date | null {
+  if (!start || !end || start === end) return null;
+  const toMin = (hhmm: string) => {
+    const [h, m] = hhmm.split(":").map(Number);
+    return (h ?? 0) * 60 + (m ?? 0);
+  };
+  const w = wallClock(now, tz);
+  const cur = w.hour * 60 + w.minute;
+  const s = toMin(start);
+  const e = toMin(end);
+  const inside = s < e ? cur >= s && cur < e : cur >= s || cur < e;
+  if (!inside) return null;
+  // Ends later today, or (for a window that wraps past midnight, entered in the evening) tomorrow.
+  const endsTomorrow = s > e && cur >= s;
+  const [eh, em] = end.split(":").map(Number);
+  return fromWallClock({ year: w.year, month: w.month, day: w.day + (endsTomorrow ? 1 : 0), hour: eh ?? 0, minute: em ?? 0 }, tz);
+}

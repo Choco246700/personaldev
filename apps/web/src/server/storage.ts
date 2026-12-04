@@ -12,7 +12,7 @@ import path from "node:path";
  *
  *   "LPE1" | key id (1 byte) | nonce (12 bytes) | ciphertext | tag (16 bytes)
  *
- * The document worker (workers/documents) reads the same format.
+ * The background worker (workers/background, lifepilot_documents/sealed.py) reads the same format.
  */
 
 const MAGIC = Buffer.from("LPE1");
