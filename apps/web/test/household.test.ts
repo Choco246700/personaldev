@@ -204,6 +204,18 @@ describe("shared areas", () => {
     expect((await updateNote(B, note.id, { body: "rice, oil" })).body).toBe("rice, oil");
   });
 
+  it("refuses a note save made on a version someone else has changed since", async () => {
+    const home = await sharedArea();
+    const note = await createNote(A, { title: "Shopping", body: "rice", areaId: home.id });
+    const base = note.updatedAt.toISOString();
+    const kofis = await updateNote(B, note.id, { body: "rice, oil", baseUpdatedAt: base });
+    await expect(updateNote(A, note.id, { body: "rice, eggs", baseUpdatedAt: base })).rejects.toMatchObject({ status: 409, code: "note_changed" });
+    expect((await db.select().from(notes).where(eq(notes.id, note.id)))[0]!.body).toBe("rice, oil");
+    // On the latest version, or saving regardless, it goes through.
+    expect((await updateNote(A, note.id, { body: "rice, oil, eggs", baseUpdatedAt: kofis.updatedAt.toISOString() })).body).toBe("rice, oil, eggs");
+    expect((await updateNote(B, note.id, { pinned: true })).body).toBe("rice, oil, eggs");
+  });
+
   it("keeps someone else's item in the shared areas", async () => {
     const home = await sharedArea();
     const garden = await createArea(A, { name: "Garden" });
@@ -279,24 +291,63 @@ describe("shared areas", () => {
   });
 });
 
-describe("stopping sharing", () => {
-  it("keeps what others added when the owner stops sharing an area", async () => {
-    const home = await sharedArea();
-    const kofis = await createTask(B, { title: "Buy gas", areaId: home.id });
-    await createReminder(B, { title: "Gas!", remindAt: inHours(1), taskId: kofis.id });
-    await updateArea(A, home.id, { shared: false });
+describe("shared bills", () => {
+  const soon = () => localDay(new Date(Date.now() + 20 * 86_400_000), TZ);
+  const billReminders = async (id: string) =>
+    (await db.select().from(reminders).where(eq(reminders.billId, id))).map((r) => `${r.userId}:${r.status}`).sort();
 
-    const [t] = await db.select().from(tasks).where(eq(tasks.id, kofis.id));
-    expect(t).toMatchObject({ userId: A, areaId: home.id });
-    expect(await listTasks(B, { view: "all" }, TZ)).toHaveLength(0);
-    expect(await db.select().from(reminders).where(eq(reminders.taskId, kofis.id))).toHaveLength(0);
+  it("remind everyone in the household, and paying clears it for all", async () => {
+    const home = await sharedArea();
+    await updatePreferences(A, { currency: "GHS" });
+    const rent = await createBill(A, { title: "Rent", amount: 1500, category: "housing", dueOn: soon(), recurrence: "FREQ=MONTHLY", remindDaysBefore: 3, areaId: home.id }, TZ);
+    expect(await billReminders(rent.id)).toEqual([`${A}:pending`, `${B}:pending`].sort());
+
+    // Both reminders have gone off; Kofi pays.
+    await db.update(reminders).set({ status: "fired", firedAt: new Date() }).where(eq(reminders.billId, rent.id));
+    await payBill(B, rent.id, {}, TZ);
+    expect(await billReminders(rent.id)).toEqual([`${A}:done`, `${A}:pending`, `${B}:done`, `${B}:pending`].sort());
   });
 
-  it("leaves what a member added in the area when they leave", async () => {
+  it("start reminding a member who joins, and an area once it's shared", async () => {
+    await createHousehold(A, { name: "Mensah home" });
+    const home = await createArea(A, { name: "Home" });
+    await updatePreferences(A, { currency: "GHS" });
+    const rent = await createBill(A, { title: "Rent", amount: 1500, category: "housing", dueOn: soon(), remindDaysBefore: 3, areaId: home.id }, TZ);
+    expect(await billReminders(rent.id)).toEqual([`${A}:pending`]);
+    await updateArea(A, home.id, { shared: true });
+    expect(await billReminders(rent.id)).toEqual([`${A}:pending`]);
+
+    const inv = (await inviteMember(A, { email: "kofi@house.test" })).household!.invites[0]!;
+    await acceptInvite(B, inv.id);
+    expect(await billReminders(rent.id)).toEqual([`${A}:pending`, `${B}:pending`].sort());
+
+    await updateArea(A, home.id, { shared: false });
+    expect(await billReminders(rent.id)).toEqual([`${A}:pending`]);
+  });
+});
+
+describe("stopping sharing", () => {
+  it("gives everyone back what they added when the owner stops sharing an area", async () => {
+    const home = await sharedArea();
+    const kofis = await createTask(B, { title: "Buy gas", areaId: home.id });
+    const amas = await createTask(A, { title: "Fix the gate", areaId: home.id });
+    await createReminder(B, { title: "Gas!", remindAt: inHours(1), taskId: kofis.id });
+    await createReminder(B, { title: "Gate!", remindAt: inHours(1), taskId: amas.id });
+    await updateArea(A, home.id, { shared: false });
+
+    expect((await db.select().from(tasks).where(eq(tasks.id, kofis.id)))[0]).toMatchObject({ userId: B, areaId: null });
+    expect((await listTasks(B, { view: "all" }, TZ)).map((t) => t.title)).toEqual(["Buy gas"]);
+    // His reminder on his own task stays; the one on Ama's task, which he can't open now, goes.
+    expect((await db.select().from(reminders).where(eq(reminders.userId, B))).map((r) => r.title)).toEqual(["Gas!"]);
+  });
+
+  it("lets a member who leaves take what they added (the default)", async () => {
     const home = await sharedArea();
     const kofiArea = await createArea(B, { name: "Car" });
     await updateArea(B, kofiArea.id, { shared: true });
     const gas = await createTask(B, { title: "Buy gas", areaId: home.id });
+    const parent = await createTask(A, { title: "Move house", areaId: home.id });
+    const sub = await createTask(B, { title: "Pack books", parentId: parent.id });
     const oil = await createTask(A, { title: "Check the oil", areaId: kofiArea.id });
     const note = await createNote(B, { title: "Meter number", areaId: home.id });
     await updatePreferences(B, { currency: "GHS" });
@@ -306,20 +357,41 @@ describe("stopping sharing", () => {
 
     await leaveHousehold(B);
 
-    // Ama keeps Kofi's additions to her area, with the bill's reminder.
-    const [g] = await db.select().from(tasks).where(eq(tasks.id, gas.id));
-    expect(g).toMatchObject({ userId: A, areaId: home.id });
-    expect((await db.select().from(notes).where(eq(notes.id, note.id)))[0]!.userId).toBe(A);
-    expect((await db.select().from(bills).where(eq(bills.id, bill.id)))[0]!.userId).toBe(A);
-    expect((await db.select().from(reminders).where(eq(reminders.billId, bill.id))).map((r) => r.userId)).toEqual([A]);
-    // Kofi keeps his own area, unshared, with what Ama put in it.
-    expect(await listAreas(A)).toMatchObject([{ id: home.id }]);
+    // Kofi keeps what he added, out of Ama's area; a subtask stays with its parent.
+    const row = async (id: string) => (await db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+    expect(await row(gas.id)).toMatchObject({ userId: B, areaId: null });
+    expect(await row(sub.id)).toMatchObject({ userId: A, areaId: home.id });
+    expect((await db.select().from(notes).where(eq(notes.id, note.id)))[0]).toMatchObject({ userId: B, areaId: null });
+    expect((await db.select().from(bills).where(eq(bills.id, bill.id)))[0]).toMatchObject({ userId: B, areaId: null });
+    expect((await db.select().from(reminders).where(eq(reminders.billId, bill.id))).map((r) => r.userId)).toEqual([B]);
+    // Ama takes back what she put in Kofi's area, which is now just his.
+    expect(await row(oil.id)).toMatchObject({ userId: A, areaId: null });
     const [car] = await listAreas(B);
     expect(car).toMatchObject({ id: kofiArea.id, householdId: null });
-    expect((await db.select().from(tasks).where(eq(tasks.id, oil.id)))[0]!.userId).toBe(B);
-    // His document isn't shared any more.
+    expect(await listAreas(A)).toMatchObject([{ id: home.id }]);
     expect(await listDocuments(A, {})).toHaveLength(0);
     expect((await getHousehold(A)).household!.members).toHaveLength(1);
+  });
+
+  it("lets a member who leaves leave what they added for the household", async () => {
+    const home = await sharedArea();
+    const gas = await createTask(B, { title: "Buy gas", areaId: home.id });
+    await updatePreferences(B, { currency: "GHS" });
+    const bill = await createBill(B, { title: "Water", amount: 80, category: "utilities", dueOn: localDay(new Date(Date.now() + 20 * 86_400_000), TZ), remindDaysBefore: 3, areaId: home.id }, TZ);
+
+    await leaveHousehold(B, { items: "leave" });
+
+    expect((await db.select().from(tasks).where(eq(tasks.id, gas.id)))[0]).toMatchObject({ userId: A, areaId: home.id });
+    expect((await db.select().from(bills).where(eq(bills.id, bill.id)))[0]!.userId).toBe(A);
+    expect((await db.select().from(reminders).where(eq(reminders.billId, bill.id))).map((r) => r.userId)).toEqual([A]);
+    expect(await listTasks(B, { view: "all" }, TZ)).toHaveLength(0);
+  });
+
+  it("takes what a removed member added with them", async () => {
+    const home = await sharedArea();
+    const gas = await createTask(B, { title: "Buy gas", areaId: home.id });
+    await removeMember(A, B);
+    expect((await db.select().from(tasks).where(eq(tasks.id, gas.id)))[0]).toMatchObject({ userId: B, areaId: null });
   });
 
   it("hands the household on when the owner leaves, and deletes it when it's empty", async () => {
@@ -331,13 +403,19 @@ describe("stopping sharing", () => {
     expect(await db.select().from(households).where(eq(households.id, id))).toHaveLength(0);
   });
 
-  it("keeps what a member added when they delete their account", async () => {
+  it("deletes what a member added with their account, unless they leave it for the household", async () => {
     const home = await sharedArea();
     const gas = await createTask(B, { title: "Buy gas", areaId: home.id });
     const mine = await createTask(B, { title: "Kofi's private task" });
     await deleteAccount(B);
+    expect(await db.select().from(tasks).where(inArray(tasks.id, [gas.id, mine.id]))).toHaveLength(0);
+  });
+
+  it("can leave a deleted member's additions with the household", async () => {
+    const home = await sharedArea();
+    const gas = await createTask(B, { title: "Buy gas", areaId: home.id });
+    await deleteAccount(B, "leave");
     expect((await db.select().from(tasks).where(eq(tasks.id, gas.id)))[0]!.userId).toBe(A);
-    expect(await db.select().from(tasks).where(eq(tasks.id, mine.id))).toHaveLength(0);
   });
 
   it("includes the household in the export", async () => {

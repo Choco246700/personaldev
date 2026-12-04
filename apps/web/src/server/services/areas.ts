@@ -1,11 +1,11 @@
 import "server-only";
 import { areaInput, areaPatch } from "@lifepilot/core/schemas";
-import { areas, events, householdMembers, reminders, tasks, user } from "@lifepilot/db";
-import { and, asc, eq, getTableColumns, inArray, ne, or, sql } from "drizzle-orm";
+import { areas, bills, householdMembers, user } from "@lifepilot/db";
+import { and, asc, eq, getTableColumns, inArray, or } from "drizzle-orm";
 import { householdOf, sharedAreaIds } from "../access";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
-import { handOver } from "./household";
+import { finish, loseAccess, pruneReminders } from "./household";
 
 export type AreaRow = typeof areas.$inferSelect & { mine: boolean; ownerName: string | null };
 
@@ -39,41 +39,48 @@ async function ownArea(userId: string, id: string) {
 }
 
 /**
- * Renames or recolours an area, or shares it with the household. Stopping
- * sharing keeps what others added in the area (it becomes the owner's).
+ * Renames or recolours an area, or shares it with the household. When it
+ * stops being shared, everyone else takes back what they added to it.
  */
 export async function updateArea(userId: string, id: string, raw: unknown) {
   const { shared, ...input } = areaPatch.parse(raw);
   const current = await ownArea(userId, id);
   const values: Partial<typeof areas.$inferInsert> = { ...input };
+  let billIds: string[] = [];
 
-  return db.transaction(async (tx) => {
+  const a = await db.transaction(async (tx) => {
     if (shared === true && !current.householdId) {
       const m = await householdOf(userId);
       if (!m) throw new HttpError(409, "no_household", "Start or join a household first, under Settings.");
       values.householdId = m.householdId;
+      // Its bills start reminding everyone.
+      billIds = (await tx.select({ id: bills.id }).from(bills).where(eq(bills.areaId, id))).map((b) => b.id);
     } else if (shared === false && current.householdId) {
-      const others = await tx
-        .select({ userId: householdMembers.userId })
-        .from(householdMembers)
-        .where(and(eq(householdMembers.householdId, current.householdId), ne(householdMembers.userId, userId)));
-      await handOver(tx, [id], others.map((o) => o.userId));
+      const members = await tx.select({ userId: householdMembers.userId }).from(householdMembers).where(eq(householdMembers.householdId, current.householdId));
+      billIds = (await tx.select({ id: bills.id }).from(bills).where(eq(bills.areaId, id))).map((b) => b.id);
+      billIds.push(...(await loseAccess(tx, [id], members.map((m) => m.userId).filter((u) => u !== userId), "take")));
       values.householdId = null;
+      const [row] = await tx.update(areas).set(values).where(eq(areas.id, id)).returning();
+      await pruneReminders(tx, members.map((m) => m.userId));
+      return row!;
     }
-    const [a] = Object.keys(values).length ? await tx.update(areas).set(values).where(eq(areas.id, id)).returning() : [current];
-    return { ...a!, mine: true, ownerName: null };
+    const [row] = Object.keys(values).length ? await tx.update(areas).set(values).where(eq(areas.id, id)).returning() : [current];
+    return row!;
   });
+  await finish(billIds);
+  return { ...a, mine: true, ownerName: null };
 }
 
 export async function deleteArea(userId: string, id: string) {
   const a = await ownArea(userId, id);
   // Things in it stay with whoever added them, without an area (the foreign keys set it to null).
+  const billIds = (await db.select({ id: bills.id }).from(bills).where(eq(bills.areaId, id))).map((b) => b.id);
   await db.transaction(async (tx) => {
-    if (a.householdId) {
-      // Reminders members set on someone else's things in it would point at something they can't open any more.
-      await tx.execute(sql`delete from ${reminders} r using ${tasks} t where r.task_id = t.id and t.area_id = ${id} and r.user_id <> t.user_id`);
-      await tx.execute(sql`delete from ${reminders} r using ${events} e where r.event_id = e.id and e.area_id = ${id} and r.user_id <> e.user_id`);
-    }
     await tx.delete(areas).where(and(eq(areas.id, id), eq(areas.userId, userId)));
+    if (a.householdId) {
+      const members = await tx.select({ userId: householdMembers.userId }).from(householdMembers).where(eq(householdMembers.householdId, a.householdId));
+      await pruneReminders(tx, members.map((m) => m.userId));
+    }
   });
+  if (a.householdId) await finish(billIds);
 }

@@ -47,16 +47,25 @@ export async function createNote(userId: string, raw: unknown) {
 }
 
 export async function updateNote(userId: string, id: string, raw: unknown) {
-  const patch = notePatch.parse(raw);
+  const { baseUpdatedAt, ...patch } = notePatch.parse(raw);
   const [current] = await db.select({ userId: notes.userId }).from(notes).where(and(eq(notes.id, id), visibleTo(notes, userId)));
   if (!current) throw notFound("That note");
   await Promise.all([assertTask(userId, patch.taskId), checkArea(userId, patch.areaId, current.userId)]);
+  // Saved only if nobody changed it since the version the edit was made on (checked in the same statement, so two saves can't both pass).
+  // Versions are compared to the millisecond, the precision the browser has, and every save moves the version on by at least
+  // a millisecond so two saves close together never look like the same version.
+  const unchanged = baseUpdatedAt ? sql`date_trunc('milliseconds', ${notes.updatedAt}) = ${baseUpdatedAt}::timestamptz` : undefined;
   const [n] = await db
     .update(notes)
-    .set({ ...patch, tags: patch.tags?.map((t) => t.toLowerCase()) })
-    .where(eq(notes.id, id))
+    .set({
+      ...patch,
+      tags: patch.tags?.map((t) => t.toLowerCase()),
+      updatedAt: sql`greatest(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', ${notes.updatedAt}) + interval '1 millisecond')`,
+    })
+    .where(and(eq(notes.id, id), unchanged))
     .returning(noteColumns);
-  return n!;
+  if (!n) throw new HttpError(409, "note_changed", "This note changed somewhere else while you were editing it.");
+  return n;
 }
 
 export async function deleteNote(userId: string, id: string) {

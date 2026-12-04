@@ -20,6 +20,7 @@ from lifepilot_documents.sealed import Storage, load_key, store_from_env
 from lifepilot_mail.outbox import MailWorker
 from lifepilot_mail.sender import SmtpConfig
 
+from .heartbeat import Heartbeat
 from .ticker import Ticker
 
 log = logging.getLogger("lifepilot")
@@ -44,6 +45,9 @@ def main() -> None:
         jobs.append(("ticker", Ticker(app_url, secret, stop)))
     else:
         log.warning("WORKER_SECRET isn't set, so reminders aren't fired or emailed while the app is closed.")
+
+    # What this worker does, for the app's status check: mail needs SMTP settings, reminders need the shared secret.
+    jobs.append(("heartbeat", Heartbeat(dsn, stop, {"documents": True, "mail": SmtpConfig.from_env() is not None, "reminders": bool(secret)})))
 
     def run(name: str, job: object) -> None:
         try:

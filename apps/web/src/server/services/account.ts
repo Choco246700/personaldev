@@ -7,7 +7,7 @@ import { storage } from "../storage";
 import { documentsForExport } from "./documents";
 import { goalsForExport } from "./goals";
 import { habitsForExport } from "./habits";
-import { householdForExport, leaveBeforeDeletion } from "./household";
+import { householdForExport, leaveBeforeDeletion, type ItemsOnLeaving } from "./household";
 import { moneyForExport } from "./money";
 
 export async function audit(userId: string | null, action: string, meta: { ipAddress: string | null; userAgent: string | null }, detail?: unknown) {
@@ -77,11 +77,11 @@ export async function exportArchive(userId: string): Promise<Uint8Array> {
 
 /**
  * Permanently deletes the user: every owned row cascades, then their stored
- * files go. They leave their household first, so what they added to shared
- * areas stays with those areas instead of disappearing from everyone's lists.
+ * files go. In a household, what they added to shared areas is deleted with
+ * them ("take"), or stays with the household ("leave"), as they choose.
  */
-export async function deleteAccount(userId: string) {
-  await leaveBeforeDeletion(userId);
+export async function deleteAccount(userId: string, householdItems: ItemsOnLeaving = "take") {
+  await leaveBeforeDeletion(userId, householdItems);
   await db.delete(user).where(eq(user.id, userId));
   await storage.removeUser(userId);
 }

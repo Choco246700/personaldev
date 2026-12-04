@@ -14,8 +14,8 @@ import {
   formatMoney,
 } from "@lifepilot/core/money";
 import { fromWallClock } from "@lifepilot/core/time";
-import { areas, bills, budgets, reminders, transactions } from "@lifepilot/db";
-import { and, asc, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { areas, bills, budgets, householdMembers, reminders, transactions } from "@lifepilot/db";
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { checkArea, visibleTo } from "../access";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
@@ -193,31 +193,53 @@ async function getBill(userId: string, id: string) {
   return b;
 }
 
+/** Who a bill reminds: its owner, and everyone in the household when it's in a shared area. */
+async function billRecipients(b: BillRow) {
+  if (!b.areaId) return [b.userId];
+  const members = await db
+    .select({ userId: householdMembers.userId })
+    .from(areas)
+    .innerJoin(householdMembers, eq(householdMembers.householdId, areas.householdId))
+    .where(eq(areas.id, b.areaId));
+  return [...new Set([b.userId, ...members.map((m) => m.userId)])];
+}
+
 /**
- * Replaces the bill's reminder: `remindDaysBefore` days before it's due, at
- * 09:00 local time. If that moment has passed but the bill isn't due yet, it
- * reminds now; an overdue bill shows on Today instead.
+ * Replaces the bill's reminders: `remindDaysBefore` days before it's due, at
+ * 09:00 in each recipient's time zone (the browser's for whoever is making
+ * the change, the one in Settings for everyone else). If that moment has
+ * passed but the bill isn't due yet, it reminds now; an overdue bill shows
+ * on Today instead. `paid`: reminders already showing are closed too, for
+ * everyone, since the bill is settled.
  */
-async function syncBillReminder(b: BillRow, tz: string) {
+async function syncBillReminder(b: BillRow, actor?: { userId: string; tz: string }, opts: { paid?: boolean } = {}) {
   await db.delete(reminders).where(and(eq(reminders.billId, b.id), eq(reminders.status, "pending")));
+  if (opts.paid) await db.update(reminders).set({ status: "done" }).where(and(eq(reminders.billId, b.id), eq(reminders.status, "fired")));
   if (b.closedAt || b.remindDaysBefore == null) return;
   const day = addDay(b.dueOn, -b.remindDaysBefore);
   const [year, month, d] = day.split("-").map(Number) as [number, number, number];
-  let at = fromWallClock({ year, month, day: d, hour: 9, minute: 0 }, tz);
   const now = new Date();
-  if (at < now) {
-    if (b.dueOn < localDay(now, tz)) return;
-    at = new Date(now.getTime() + 60_000);
-  }
   const amount = b.amountMinor != null ? `${formatMoney(b.amountMinor, b.currency, { locale: "en" })}, ` : "";
-  await db.insert(reminders).values({
-    userId: b.userId,
-    title: `Pay ${b.title}`,
-    notes: `${amount}due ${new Date(`${b.dueOn}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}`,
-    remindAt: at,
-    category: "bill",
-    billId: b.id,
-  });
+  const notes = `${amount}due ${new Date(`${b.dueOn}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}`;
+
+  const rows = [];
+  for (const userId of await billRecipients(b)) {
+    const tz = actor?.userId === userId ? actor.tz : (await getPreferences(userId)).timezone;
+    let at = fromWallClock({ year, month, day: d, hour: 9, minute: 0 }, tz);
+    if (at < now) {
+      if (b.dueOn < localDay(now, tz)) continue;
+      at = new Date(now.getTime() + 60_000);
+    }
+    rows.push({ userId, title: `Pay ${b.title}`, notes, remindAt: at, category: "bill" as const, billId: b.id });
+  }
+  if (rows.length) await db.insert(reminders).values(rows);
+}
+
+/** Brings open bills' reminders in line with who can see them now, after sharing changed. */
+export async function resyncBillReminders(billIds: string[]) {
+  if (!billIds.length) return;
+  const rows = await db.select().from(bills).where(and(inArray(bills.id, billIds), isNull(bills.closedAt)));
+  for (const b of rows) await syncBillReminder(b);
 }
 
 export async function listBills(userId: string, opts: { closed?: boolean } = {}) {
@@ -237,7 +259,7 @@ export async function createBill(userId: string, raw: unknown, tz: string) {
     .insert(bills)
     .values({ ...input, userId, currency, anchorOn: input.dueOn, amountMinor: amount == null ? null : toMinor(amount, currency) })
     .returning();
-  await syncBillReminder(b!, tz);
+  await syncBillReminder(b!, { userId, tz });
   return b!;
 }
 
@@ -251,7 +273,7 @@ export async function updateBill(userId: string, id: string, raw: unknown, tz: s
   // A new due date starts a new count for repeats.
   if (patch.dueOn) values.anchorOn = patch.dueOn;
   const [b] = await db.update(bills).set(values).where(eq(bills.id, id)).returning();
-  await syncBillReminder(b!, tz);
+  await syncBillReminder(b!, { userId, tz });
   return b!;
 }
 
@@ -288,7 +310,7 @@ export async function payBill(userId: string, id: string, raw: unknown, tz: stri
       .returning();
     return [u!, t!] as const;
   });
-  await syncBillReminder(updated, tz);
+  await syncBillReminder(updated, { userId, tz }, { paid: true });
   return { bill: updated, transaction };
 }
 

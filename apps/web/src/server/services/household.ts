@@ -1,5 +1,5 @@
 import "server-only";
-import { householdInviteInput, householdNameInput } from "@lifepilot/core/schemas";
+import { householdInviteInput, householdLeaveInput, householdNameInput } from "@lifepilot/core/schemas";
 import {
   areas,
   bills,
@@ -15,12 +15,13 @@ import {
   transactions,
   user,
 } from "@lifepilot/db";
-import { and, asc, eq, gt, inArray, isNotNull, ne, or, sql, type AnyColumn } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, ne, sql, type AnyColumn } from "drizzle-orm";
 import { householdOf } from "../access";
 import { db } from "../db";
 import { appUrl, enqueueEmail } from "../email/outbox";
 import { householdInviteEmail } from "../email/templates";
 import { HttpError, notFound } from "../http";
+import { resyncBillReminders } from "./money";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -207,6 +208,13 @@ export async function acceptInvite(userId: string, inviteId: string) {
       await tx.insert(householdMembers).values({ householdId: inv.householdId, userId, role: "member" });
       await tx.delete(householdInvites).where(eq(householdInvites.id, inv.id));
     });
+    // Shared bills start reminding the new member too.
+    const shared = await db
+      .select({ id: bills.id })
+      .from(bills)
+      .innerJoin(areas, eq(areas.id, bills.areaId))
+      .where(eq(areas.householdId, inv.householdId));
+    await finish(shared.map((b) => b.id));
   } catch (e) {
     if ((e as { code?: string }).code === "23505") throw new HttpError(409, "already_member", "You're already in a household.");
     throw e;
@@ -220,13 +228,23 @@ export async function declineInvite(userId: string, inviteId: string) {
   return getHousehold(userId);
 }
 
-export async function leaveHousehold(userId: string) {
+/**
+ * What happens to the things someone added to shared areas when they lose
+ * access to them: "take" moves them out of the area and they stay theirs,
+ * "leave" keeps them in the area for the household (they pass to the area's
+ * owner).
+ */
+export type ItemsOnLeaving = "take" | "leave";
+
+export async function leaveHousehold(userId: string, raw: unknown = {}) {
+  const { items } = householdLeaveInput.parse(raw ?? {});
   const m = await householdOf(userId);
   if (!m) throw new HttpError(409, "no_household", "You're not in a household.");
-  await db.transaction((tx) => endMembership(tx, m.householdId, userId));
+  await finish(await db.transaction((tx) => endMembership(tx, m.householdId, userId, items)));
   return getHousehold(userId);
 }
 
+/** Someone removed takes what they added with them: it's theirs. */
 export async function removeMember(userId: string, memberId: string) {
   const m = await requireOwner(userId);
   if (memberId === userId) throw new HttpError(422, "invalid", "To leave the household yourself, use Leave.");
@@ -235,29 +253,34 @@ export async function removeMember(userId: string, memberId: string) {
     .from(householdMembers)
     .where(and(eq(householdMembers.householdId, m.householdId), eq(householdMembers.userId, memberId)));
   if (!target) throw notFound("That member");
-  await db.transaction((tx) => endMembership(tx, m.householdId, memberId));
+  await finish(await db.transaction((tx) => endMembership(tx, m.householdId, memberId, "take")));
   return getHousehold(userId);
 }
 
-/** Leaves the household as part of deleting the account, so shared areas keep what was added to them. */
-export async function leaveBeforeDeletion(userId: string) {
+/**
+ * Leaves the household as part of deleting the account. With "take" what
+ * they added goes with the account (and is deleted with it); with "leave"
+ * it stays with the household.
+ */
+export async function leaveBeforeDeletion(userId: string, items: ItemsOnLeaving) {
   const m = await householdOf(userId);
-  if (m) await db.transaction((tx) => endMembership(tx, m.householdId, userId));
+  if (m) await finish(await db.transaction((tx) => endMembership(tx, m.householdId, userId, items)));
 }
 
 /**
  * Takes someone out of a household:
- * - their shared areas stop being shared, and what others added to them stays in them (now the owner's);
- * - what they added to other members' shared areas stays there too;
+ * - their shared areas stop being shared, and everyone else takes back what they added to them;
+ * - what they added to other members' shared areas goes with them, or stays (`items`);
  * - their shared documents stop being shared;
  * - if they owned the household, the longest-standing member takes over, and a household left empty is deleted.
+ * Returns the bills whose reminders need redoing once this commits.
  */
-async function endMembership(tx: Tx, householdId: string, userId: string) {
+async function endMembership(tx: Tx, householdId: string, userId: string, items: ItemsOnLeaving) {
   // One change at a time per household.
   await tx.execute(sql`select 1 from ${households} where ${households.id} = ${householdId} for update`);
   const memberRows = await tx.select().from(householdMembers).where(eq(householdMembers.householdId, householdId));
   const leaving = memberRows.find((r) => r.userId === userId);
-  if (!leaving) return;
+  if (!leaving) return [];
   const others = memberRows.filter((r) => r.userId !== userId);
 
   const shared = await tx
@@ -267,8 +290,8 @@ async function endMembership(tx: Tx, householdId: string, userId: string) {
   const theirs = shared.filter((a) => a.userId === userId).map((a) => a.id);
   const othersAreas = shared.filter((a) => a.userId !== userId).map((a) => a.id);
 
-  await handOver(tx, theirs, others.map((o) => o.userId));
-  await handOver(tx, othersAreas, [userId]);
+  const bills1 = await loseAccess(tx, theirs, others.map((o) => o.userId), "take");
+  const bills2 = await loseAccess(tx, othersAreas, [userId], items);
   if (theirs.length) await tx.update(areas).set({ householdId: null }).where(inArray(areas.id, theirs));
   await tx.update(documents).set({ householdId: null }).where(and(eq(documents.userId, userId), eq(documents.householdId, householdId)));
   await tx.delete(householdMembers).where(and(eq(householdMembers.householdId, householdId), eq(householdMembers.userId, userId)));
@@ -279,43 +302,65 @@ async function endMembership(tx: Tx, householdId: string, userId: string) {
     const next = [...others].sort((a, b) => a.joinedAt.getTime() - b.joinedAt.getTime())[0]!;
     await tx.update(householdMembers).set({ role: "owner" }).where(and(eq(householdMembers.householdId, householdId), eq(householdMembers.userId, next.userId)));
   }
+  await pruneReminders(tx, memberRows.map((r) => r.userId));
+  return [...bills1, ...bills2];
+}
+
+/** After a sharing change commits: bills remind whoever can see them now. */
+export async function finish(billIds: string[]) {
+  await resyncBillReminders([...new Set(billIds)]);
 }
 
 /**
- * `losing` are about to lose access to `areaIds`. What they added there is
- * handed to each area's owner so the area stays whole; a bill's reminder
- * goes with the bill. Their own reminders on things in those areas, and the
- * area on their private spending, are removed, since they'd point at
- * something they can no longer open.
+ * `losing` are about to lose access to `areaIds`. With "take", what each of
+ * them added there moves out of the area and stays theirs; with "leave", it
+ * stays in the area and passes to the area's owner. Subtasks always stay
+ * with their parent task. Their private spending drops the area either way.
+ * Returns the open bills involved, whose reminders need redoing.
  */
-export async function handOver(tx: Tx, areaIds: string[], losing: string[]) {
-  if (!areaIds.length || !losing.length) return;
-  const areaOwner = (col: AnyColumn) => sql`(select ${areas.userId} from ${areas} where ${areas.id} = ${col})`;
+export async function loseAccess(tx: Tx, areaIds: string[], losing: string[], items: ItemsOnLeaving) {
+  if (!areaIds.length || !losing.length) return [];
   const scope = (t: { areaId: AnyColumn; userId: AnyColumn }) => and(inArray(t.areaId, areaIds), inArray(t.userId, losing));
+  const involved = await tx.select({ id: bills.id }).from(bills).where(and(scope(bills), isNull(bills.closedAt)));
 
-  // A goal is private, so a handed-over task stops counting towards the old owner's goal.
-  await tx.update(tasks).set({ userId: areaOwner(tasks.areaId), goalId: null }).where(scope(tasks));
-  await tx.update(events).set({ userId: areaOwner(events.areaId) }).where(scope(events));
-  await tx.update(notes).set({ userId: areaOwner(notes.areaId) }).where(scope(notes));
-  await tx.update(bills).set({ userId: areaOwner(bills.areaId) }).where(scope(bills));
-
-  const billIds = tx.select({ id: bills.id }).from(bills).where(inArray(bills.areaId, areaIds));
-  await tx
-    .update(reminders)
-    .set({ userId: sql`(select ${bills.userId} from ${bills} where ${bills.id} = ${reminders.billId})` })
-    .where(and(inArray(reminders.userId, losing), isNotNull(reminders.billId), inArray(reminders.billId, billIds)));
-  await tx
-    .delete(reminders)
-    .where(
-      and(
-        inArray(reminders.userId, losing),
-        or(
-          inArray(reminders.taskId, tx.select({ id: tasks.id }).from(tasks).where(inArray(tasks.areaId, areaIds))),
-          inArray(reminders.eventId, tx.select({ id: events.id }).from(events).where(inArray(events.areaId, areaIds))),
-        ),
-      ),
-    );
+  if (items === "take") {
+    await tx.update(tasks).set({ areaId: null }).where(and(scope(tasks), isNull(tasks.parentId)));
+    await tx.update(events).set({ areaId: null }).where(scope(events));
+    await tx.update(notes).set({ areaId: null }).where(scope(notes));
+    await tx.update(bills).set({ areaId: null }).where(scope(bills));
+  } else {
+    const areaOwner = (col: AnyColumn) => sql`(select ${areas.userId} from ${areas} where ${areas.id} = ${col})`;
+    // A goal is private, so a handed-over task stops counting towards the old owner's goal.
+    await tx.update(tasks).set({ userId: areaOwner(tasks.areaId), goalId: null }).where(and(scope(tasks), isNull(tasks.parentId)));
+    await tx.update(events).set({ userId: areaOwner(events.areaId) }).where(scope(events));
+    await tx.update(notes).set({ userId: areaOwner(notes.areaId) }).where(scope(notes));
+    await tx.update(bills).set({ userId: areaOwner(bills.areaId) }).where(scope(bills));
+  }
+  // Subtasks in these areas follow their parent, wherever it went and whoever has it now.
+  await tx.execute(sql`
+    update ${tasks} s set area_id = p.area_id, user_id = p.user_id, goal_id = case when s.user_id = p.user_id then s.goal_id else null end
+    from ${tasks} p
+    where s.parent_id = p.id and s.area_id in ${areaIds}`);
   await tx.update(transactions).set({ areaId: null }).where(and(inArray(transactions.userId, losing), inArray(transactions.areaId, areaIds)));
+  return involved.map((b) => b.id);
+}
+
+/**
+ * Removes reminders `users` set on tasks, events and bills they can't open
+ * any more. Run after a sharing change, once visibility is final.
+ */
+export async function pruneReminders(tx: Tx, users: string[]) {
+  if (!users.length) return;
+  const sharedWith = sql`(select a.id from ${areas} a join ${householdMembers} m on m.household_id = a.household_id where m.user_id = r.user_id)`;
+  const canSee = (table: typeof tasks | typeof events | typeof bills, col: "task_id" | "event_id" | "bill_id") =>
+    sql`exists (select 1 from ${table} x where x.id = r.${sql.identifier(col)} and (x.user_id = r.user_id or x.area_id in ${sharedWith}))`;
+  await tx.execute(sql`
+    delete from ${reminders} r
+    where r.user_id in ${users}
+      and r.status in ('pending', 'fired')
+      and ((r.task_id is not null and not ${canSee(tasks, "task_id")})
+        or (r.event_id is not null and not ${canSee(events, "event_id")})
+        or (r.bill_id is not null and not ${canSee(bills, "bill_id")}))`);
 }
 
 /** For the account export: the household, its members' names, and invitations involving the user. */

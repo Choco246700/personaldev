@@ -151,7 +151,7 @@ function BillForm({ bill, onDone }: { bill: BillDTO | null; onDone: () => void }
             </Select>
           )}
         </Field>
-        <Field label={owner ? `Remind ${owner}` : "Remind me"}>
+        <Field label={areas?.find((a) => a.id === areaId)?.householdId ? "Remind everyone" : owner ? `Remind ${owner}` : "Remind me"}>
           {(p) => (
             <Select {...p} value={remind} onChange={(e) => setRemind(e.target.value)}>
               <option value="">No reminder</option>
@@ -177,7 +177,7 @@ function BillForm({ bill, onDone }: { bill: BillDTO | null; onDone: () => void }
           )}
         </Field>
         {areas?.length ? (
-          <Field label="Area" hint={areas.some((a) => a.householdId) ? "A shared area shares the bill." : undefined}>
+          <Field label="Area" hint={areas.some((a) => a.householdId) ? "In a shared area, everyone sees the bill and gets its reminder. Paying clears it for all." : undefined}>
             {(p) => (
               <Select {...p} value={areaId} onChange={(e) => setAreaId(e.target.value)}>
                 <AreaOptions areas={areas} sharedOnly={Boolean(owner)} />

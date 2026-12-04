@@ -20,8 +20,8 @@ import { api, ApiError } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
 import { useMounted } from "@/lib/use-mounted";
-import { useAreas, useDeleteArea, useHousehold, usePreferences, useSaveArea, useUpdatePreferences } from "@/lib/queries";
-import { HouseholdSection } from "./household";
+import { useAreas, useDeleteArea, useHousehold, usePreferences, useSaveArea, useUpdatePreferences, useWorkerStatus } from "@/lib/queries";
+import { HouseholdSection, ItemsChoice } from "./household";
 import { Row, Section } from "./settings-ui";
 
 const SECTIONS = [
@@ -348,6 +348,7 @@ function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser
   const permission = mounted && typeof Notification !== "undefined" ? Notification.permission : "default";
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const { data: worker } = useWorkerStatus();
 
   async function sendConfirmation() {
     setSending(true);
@@ -359,6 +360,11 @@ function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser
 
   return (
     <Section id="notifications" title="Notifications" description="Reminders always appear inside LifePilot. Browser notifications reach you while it’s open in another tab; email reaches you when it isn’t. Phone push notifications arrive with the mobile app.">
+      {worker && !worker.running ? (
+        <p role="status" className="mb-2 rounded-[14px] bg-warn/15 px-4 py-3 text-[13.5px]">
+          Email is delayed right now{worker.emailsWaiting ? `: ${worker.emailsWaiting === 1 ? "1 email is" : `${worker.emailsWaiting} emails are`} waiting to go out` : ""}. Nothing is lost; it goes out as soon as sending is back.
+        </p>
+      ) : null}
       <div className="divide-y divide-line">
         <Row
           label="Email reminders"
@@ -448,7 +454,7 @@ function Areas() {
                   label={`Share ${a.name} with ${household.name}`}
                   checked={Boolean(a.householdId)}
                   onCheckedChange={(v) => {
-                    if (!v && !window.confirm(`Stop sharing “${a.name}”? Others won't see it any more. What they added to it stays in it, as yours.`)) return;
+                    if (!v && !window.confirm(`Stop sharing “${a.name}”? Others won't see it any more, and they take back what they added to it.`)) return;
                     saveArea.mutate({ id: a.id, body: { shared: v } }, { onSuccess: () => toast.success(v ? `${a.name} is shared with ${household.name}` : `${a.name} is just yours again`) });
                   }}
                 />
@@ -643,6 +649,9 @@ function describeAgent(ua?: string | null) {
 function Data() {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState("");
+  const [householdItems, setHouseholdItems] = useState<"take" | "leave">("take");
+  const { data: home } = useHousehold();
+  const inSharedHousehold = (home?.household?.members.length ?? 0) > 1;
   const [busy, setBusy] = useState(false);
   useEffect(() => setConfirm(""), [open]);
   return (
@@ -666,7 +675,7 @@ function Data() {
               e.preventDefault();
               setBusy(true);
               try {
-                await api("/account", { method: "DELETE", body: { confirm } });
+                await api("/account", { method: "DELETE", body: { confirm, householdItems } });
                 window.location.href = "/";
               } catch (err) {
                 setBusy(false);
@@ -674,6 +683,7 @@ function Data() {
               }
             }}
           >
+            {inSharedHousehold && home?.household ? <ItemsChoice value={householdItems} onChange={setHouseholdItems} household={home.household.name} deleting /> : null}
             <Field label="Type “delete my account” to confirm">{(p) => <Input {...p} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />}</Field>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Keep my account</Button>

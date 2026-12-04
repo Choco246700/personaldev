@@ -74,6 +74,8 @@ export type AreaPatch = z.input<typeof areaPatch>;
 
 // ── Households ──────────────────────────────────────────────────────────
 export const householdNameInput = z.object({ name: z.string().trim().min(1, "Give the household a name").max(60) });
+/** Leaving: take what you added to shared areas with you, or leave it for the household. */
+export const householdLeaveInput = z.object({ items: z.enum(["take", "leave"]).default("take") });
 export const householdInviteInput = z.object({ email: z.string().trim().max(254).pipe(z.email("Enter an email address")) });
 
 // ── Tasks ───────────────────────────────────────────────────────────────
@@ -192,7 +194,15 @@ export const noteInput = z.object({
   areaId: z.uuid().nullish(),
 });
 export type NoteInput = z.input<typeof noteInput>;
-export const notePatch = patchOf(noteInput);
+export const notePatch = patchOf(noteInput).extend({
+  /**
+   * The version of the note the edit was made on (its updatedAt). If the
+   * note has changed since, say someone in the household edited it, the
+   * save is refused rather than overwriting their words. Leave it out to
+   * save regardless.
+   */
+  baseUpdatedAt: z.iso.datetime({ offset: true }).optional(),
+});
 
 // ── Documents ───────────────────────────────────────────────────────────
 /**

@@ -83,7 +83,8 @@ def test_sends_queued_email_and_forgets_the_body(conn, smtp):
     inbox, cfg = smtp
     id_ = queue(conn, "ama@example.test")
     assert MailWorker(DSN, cfg, "https://app.test", threading.Event()).process_batch(conn) >= 1
-    [msg] = inbox.messages
+    # Only this test's email: other tests may have left mail queued in the shared test database.
+    [msg] = [m for m in inbox.messages if m["To"] == "ama@example.test"]
     assert msg["Subject"] == "Reset your LifePilot password"
     assert "token=abc" in msg.get_body(preferencelist=("plain",)).get_content()
     r = row(conn, id_)

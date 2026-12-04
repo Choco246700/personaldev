@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/field";
 import { Chip } from "@/components/ui/misc";
+import { cn } from "@/lib/cn";
 import { useHousehold, useHouseholdAction } from "@/lib/queries";
 import type { HouseholdDTO } from "@/lib/types";
 import { Section } from "./settings-ui";
@@ -92,6 +93,7 @@ function Members({ data, household }: { data: HouseholdDTO; household: NonNullab
   const [email, setEmail] = useState("");
   const [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [items, setItems] = useState<"take" | "leave">("take");
   const others = household.members.filter((m) => m.userId !== data.you);
   const heir = owner ? others[0] : undefined;
 
@@ -208,7 +210,7 @@ function Members({ data, household }: { data: HouseholdDTO; household: NonNullab
       <Dialog open={removing !== null} onOpenChange={(v) => !v && setRemoving(null)}>
         <DialogContent
           title={removing ? `Remove ${first(removing.name)}?` : ""}
-          description={removing ? `Whatever ${first(removing.name)} added to shared areas stays in them. Areas and documents they shared stop being shared, and go back to being just theirs.` : ""}
+          description={removing ? `${first(removing.name)} takes what they added to shared areas with them. Areas and documents they shared stop being shared.` : ""}
         >
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>
@@ -227,20 +229,60 @@ function Members({ data, household }: { data: HouseholdDTO; household: NonNullab
         <DialogContent
           title={`Leave ${household.name}?`}
           description={[
-            "Whatever you added to other people's shared areas stays with them. Your shared areas and documents go back to being just yours, and so does anything others added to your areas.",
+            "Your shared areas and documents go back to being just yours, and everyone takes back what they added to your areas.",
             owner ? (heir ? `${first(heir.name)} will look after the household.` : "You're the only one in it, so the household will be deleted.") : "",
           ]
             .filter(Boolean)
             .join(" ")}
         >
-          <div className="flex justify-end gap-2">
+          {others.length ? <ItemsChoice value={items} onChange={setItems} household={household.name} /> : null}
+          <div className="mt-5 flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setLeaving(false)}>Stay</Button>
-            <Button variant="danger" loading={act.isPending} onClick={() => act.mutate({ path: "/leave" }, { onSuccess: () => setLeaving(false) })}>
+            <Button variant="danger" loading={act.isPending} onClick={() => act.mutate({ path: "/leave", body: { items } }, { onSuccess: () => setLeaving(false) })}>
               Leave
             </Button>
           </div>
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/**
+ * What happens to what someone added to other people's shared areas when
+ * they go: they take it with them, or leave it for the household.
+ */
+export function ItemsChoice({ value, onChange, household, deleting }: { value: "take" | "leave"; onChange: (v: "take" | "leave") => void; household: string; deleting?: boolean }) {
+  const options = [
+    {
+      value: "take" as const,
+      title: deleting ? "Delete them with my account" : "Take them with me",
+      hint: deleting ? "Tasks, events, notes and bills you added to shared areas go too." : "Tasks, events, notes and bills you added to shared areas become just yours again.",
+    },
+    {
+      value: "leave" as const,
+      title: `Leave them for ${household}`,
+      hint: "They stay in the shared areas, looked after by each area's owner.",
+    },
+  ];
+  return (
+    <fieldset className="mt-1 flex flex-col gap-2">
+      <legend className="mb-2 text-[13px] font-medium text-fg-muted">What you added to shared areas</legend>
+      {options.map((o) => (
+        <label
+          key={o.value}
+          className={cn(
+            "flex cursor-pointer items-start gap-3 rounded-[14px] px-3.5 py-3 ring-1 transition-colors",
+            value === o.value ? "bg-[color-mix(in_oklab,var(--accent)_8%,transparent)] ring-accent" : "ring-line hover:bg-well",
+          )}
+        >
+          <input type="radio" name="household-items" value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} className="mt-1 accent-[var(--accent)]" />
+          <span>
+            <span className="block text-[15px]">{o.title}</span>
+            <span className="block text-[12.5px] text-fg-faint">{o.hint}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
   );
 }

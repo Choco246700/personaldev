@@ -36,6 +36,7 @@ export const keys = {
   notes: ["notes"] as const,
   areas: ["areas"] as const,
   household: ["household"] as const,
+  status: ["status"] as const,
   preferences: ["preferences"] as const,
   plan: ["plan"] as const,
   search: (q: string) => ["search", q] as const,
@@ -227,6 +228,8 @@ export function useNotes(q: string, archived = false) {
     queryFn: ({ signal }) =>
       api<{ notes: NoteDTO[] }>(`/notes?q=${encodeURIComponent(q)}${archived ? "&archived=1" : ""}`, { signal }).then((r) => r.notes),
     placeholderData: keepPreviousData,
+    // Notes can change elsewhere (a shared note, another device); the open one picks that up.
+    refetchInterval: 20_000,
   });
 }
 
@@ -237,8 +240,11 @@ export function useSaveNote() {
       id
         ? api<{ note: NoteDTO }>(`/notes/${id}`, { method: "PATCH", body }).then((r) => r.note)
         : api<{ note: NoteDTO }>("/notes", { body }).then((r) => r.note),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.notes }),
-    onError,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.notes });
+    },
+    // A note changed elsewhere is handled by the editor, which asks which version to keep.
+    onError: (e) => (e instanceof ApiError && e.code === "note_changed" ? undefined : onError(e)),
   });
 }
 
@@ -267,6 +273,24 @@ export function useSaveArea() {
       id ? api(`/areas/${id}`, { method: "PATCH", body }) : api("/areas", { body }),
     onSuccess: (_d, { body }) => (body.shared === undefined ? qc.invalidateQueries({ queryKey: keys.areas }) : invalidateShared(qc)),
     onError,
+  });
+}
+
+// ── Background worker ────────────────────────────────────────────────────
+export interface WorkerStatusDTO {
+  running: boolean;
+  lastSeen: string | null;
+  mail: boolean;
+  reminders: boolean;
+  emailsWaiting: number;
+}
+
+export function useWorkerStatus() {
+  return useQuery({
+    queryKey: keys.status,
+    queryFn: () => api<{ worker: WorkerStatusDTO }>("/status").then((r) => r.worker),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
   });
 }
 

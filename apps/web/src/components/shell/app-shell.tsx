@@ -5,7 +5,7 @@ import type { SkyMode } from "@lifepilot/core/schemas";
 import { Bell, CalendarDays, CheckCircle2, FileText, LogOut, Moon, NotebookPen, Plus, Search, Settings, Sun, SunMoon, Target, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { EventDialog } from "@/components/calendar/event-dialog";
 import { CaptureDialog } from "@/components/capture/capture-dialog";
 import { LogoMark } from "@/components/brand";
@@ -18,7 +18,7 @@ import { Kbd } from "@/components/ui/misc";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
 import { toast } from "sonner";
-import { useAreas, useHousehold, usePreferences, useReminders, useUpdatePreferences } from "@/lib/queries";
+import { useAreas, useHousehold, usePreferences, useReminders, useUpdatePreferences, useWorkerStatus } from "@/lib/queries";
 import { ReminderPoller } from "./reminder-poller";
 import { SearchPalette } from "./search-palette";
 import { UIProvider, useUI } from "./ui-context";
@@ -116,6 +116,7 @@ function ShellInner({ user, children }: { user: ShellUser; children: React.React
       <Sidebar user={user} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar user={user} />
+        {process.env.NODE_ENV === "development" ? <WorkerBanner /> : null}
         <main id="main" className="flex-1 px-3 pb-28 md:px-0 md:pb-0">
           {children}
         </main>
@@ -345,5 +346,34 @@ function MobileNav() {
         ),
       )}
     </nav>
+  );
+}
+
+/**
+ * In development only: says when the background worker isn't running (or
+ * can't send email), since that's what silently holds up emails, reminders
+ * while the app is closed, and document reading.
+ */
+function WorkerBanner() {
+  const { data } = useWorkerStatus();
+  const [hidden, setHidden] = useState(false);
+  if (!data || hidden) return null;
+  const problem = !data.running
+    ? "The background worker isn't running, so emails, reminders while LifePilot is closed, and document reading are on hold."
+    : !data.mail
+      ? "The background worker is running, but SMTP_HOST isn't set, so emails stay queued."
+      : !data.reminders
+        ? "The background worker is running, but WORKER_SECRET isn't set, so reminders don't fire while LifePilot is closed."
+        : null;
+  if (!problem) return null;
+  return (
+    <div role="status" className="mx-3 mb-3 flex items-center gap-3 rounded-[14px] bg-warn/15 px-4 py-2.5 text-[13px] md:mx-0">
+      <span className="min-w-0 flex-1">
+        {problem}
+        {!data.running ? <> Start it with <code className="rounded bg-well px-1.5 py-0.5 font-mono text-[12px]">pnpm worker</code>, or run everything with <code className="rounded bg-well px-1.5 py-0.5 font-mono text-[12px]">pnpm dev</code>.</> : null}
+        {data.emailsWaiting ? ` ${data.emailsWaiting} of your emails ${data.emailsWaiting === 1 ? "is" : "are"} waiting.` : ""}
+      </span>
+      <button type="button" onClick={() => setHidden(true)} className="text-fg-muted hover:text-fg">Hide</button>
+    </div>
   );
 }

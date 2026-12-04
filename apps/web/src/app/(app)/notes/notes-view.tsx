@@ -3,13 +3,14 @@
 import { parseCapture } from "@lifepilot/core/capture";
 import { formatDistanceToNowStrict } from "date-fns";
 import { Archive, ArchiveRestore, ArrowLeft, CheckSquare, NotebookPen, Pin, PinOff, Plus, Search, Trash2, Users } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useUI } from "@/components/shell/ui-context";
 import { Button, IconButton } from "@/components/ui/button";
 import { Empty } from "@/components/ui/misc";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useMounted } from "@/lib/use-mounted";
 import { AreaOptions } from "@/components/household/area-options";
@@ -133,23 +134,75 @@ function NoteEditor({ note, onBack, onGone }: { note: NoteDTO; onBack: () => voi
   const [title, setTitle] = useState(note.title);
   const [body, setBody] = useState(note.body);
   const [status, setStatus] = useState<"saved" | "saving" | "idle">("idle");
+  const qc = useQueryClient();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef({ title, body });
   latest.current = { title, body };
+  // The server's version this editor last agreed with, and a save on its way there.
+  const synced = useRef({ title: note.title, body: note.body, updatedAt: note.updatedAt });
+  const inFlight = useRef<{ title: string; body: string } | null>(null);
+  // Someone else changed the note while this one had unsaved edits: the person picks which to keep.
+  const [conflict, setConflict] = useState(false);
+  const conflictRef = useRef(false);
+  conflictRef.current = conflict;
 
-  const flush = () => {
+  const flush = (force = false) => {
     clearTimeout(timer.current);
+    if (conflictRef.current && !force) return;
     const { title: t, body: b } = latest.current;
-    if (t === note.title && b === note.body) return;
+    if (!force && t === synced.current.title && b === synced.current.body) return;
     setStatus("saving");
-    save.mutate({ id: note.id, body: { title: t, body: b } }, { onSuccess: () => setStatus("saved") });
+    inFlight.current = { title: t, body: b };
+    save.mutate(
+      { id: note.id, body: { title: t, body: b, ...(force ? {} : { baseUpdatedAt: synced.current.updatedAt }) } },
+      {
+        onSuccess: (n) => {
+          synced.current = { title: n.title, body: n.body, updatedAt: n.updatedAt };
+          inFlight.current = null;
+          setConflict(false);
+          setStatus("saved");
+        },
+        onError: (e) => {
+          inFlight.current = null;
+          setStatus("idle");
+          if (e instanceof ApiError && e.code === "note_changed") {
+            setConflict(true);
+            qc.invalidateQueries({ queryKey: ["notes"] });
+          }
+        },
+      },
+    );
   };
   const schedule = () => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(flush, 700);
+    timer.current = setTimeout(() => flush(), 700);
   };
   // Save on leave.
   useEffect(() => () => flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A newer version arrived (the list refreshes every few seconds). Take it in if nothing here is unsaved.
+  useEffect(() => {
+    if (note.updatedAt === synced.current.updatedAt) return;
+    const incoming = { title: note.title, body: note.body, updatedAt: note.updatedAt };
+    const same = (x: { title: string; body: string } | null) => x !== null && x.title === note.title && x.body === note.body;
+    if (same(synced.current) || same(latest.current) || same(inFlight.current)) {
+      // Only other fields changed (pinned, area), or it's the save from here coming back.
+      synced.current = incoming;
+      return;
+    }
+    const unsaved = latest.current.title !== synced.current.title || latest.current.body !== synced.current.body;
+    if (unsaved) return setConflict(true);
+    synced.current = incoming;
+    setTitle(note.title);
+    setBody(note.body);
+  }, [note.updatedAt, note.title, note.body]);
+
+  const useTheirs = () => {
+    synced.current = { title: note.title, body: note.body, updatedAt: note.updatedAt };
+    setTitle(note.title);
+    setBody(note.body);
+    setConflict(false);
+  };
 
   async function makeTask() {
     const source = (title || body.split("\n").find((l) => l.trim()) || "").trim();
@@ -228,13 +281,23 @@ function NoteEditor({ note, onBack, onGone }: { note: NoteDTO; onBack: () => voi
           </IconButton>
         </div>
       </div>
+      {conflict ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-line bg-warn/12 px-5 py-3 text-[14px]">
+          <span className="min-w-0 flex-1">
+            This note was changed {note.areaId ? "by someone in your household, or " : ""}on another device while you were writing.
+            <span className="block text-[12.5px] text-fg-muted">Your edits are still here. Keep yours to replace the other version, or switch to theirs.</span>
+          </span>
+          <Button size="sm" variant="ghost" onClick={useTheirs}>Use theirs</Button>
+          <Button size="sm" variant="primary" onClick={() => flush(true)}>Keep mine</Button>
+        </div>
+      ) : null}
       <div className="scrollbar-quiet flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[68ch] px-6 pt-8 pb-24 sm:px-10">
           <input
             aria-label="Title"
             value={title}
             onChange={(e) => { setTitle(e.target.value); schedule(); }}
-            onBlur={flush}
+            onBlur={() => flush()}
             placeholder="Title"
             className="w-full bg-transparent font-display text-[2.1rem] leading-tight tracking-[-0.02em] outline-none placeholder:text-fg-faint"
           />
@@ -243,7 +306,7 @@ function NoteEditor({ note, onBack, onGone }: { note: NoteDTO; onBack: () => voi
             value={body}
             autoFocus={!note.body && !note.title}
             onChange={(e) => { setBody(e.target.value); schedule(); }}
-            onBlur={flush}
+            onBlur={() => flush()}
             placeholder="Start writing…"
             className="field-sizing-content mt-4 min-h-[50vh] w-full resize-none bg-transparent font-display text-[19px] leading-[1.65] outline-none placeholder:text-fg-faint"
           />
