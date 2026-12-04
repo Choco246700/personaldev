@@ -133,36 +133,68 @@ function phaseAt(h: number, sunrise: number, sunset: number): SkyPhase {
   return "dusk";
 }
 
+/** The sky's colour stops are drawn for a day with these sun times. */
+export const CANONICAL_SUNRISE = 6;
+export const CANONICAL_SUNSET = 18.25;
+
+/**
+ * Maps an hour on a real day (sunrise `sr`, sunset `ss`) to the matching hour
+ * on the canonical day the colour stops are drawn for. Twilight keeps its
+ * real length (90 minutes either side of sunrise and sunset, less on very
+ * short days or nights); the middle of the day and of the night stretch or
+ * shrink. Written as plain source so the pre-hydration script in the web app
+ * runs exactly this code; `warpHour` below is the same function.
+ */
+export const WARP_SOURCE =
+  "function(h,sr,ss){var d=((ss-sr)%24+24)%24,t=Math.min(1.5,d/4,(24-d)/4),a=[sr-t,sr+t,sr+d-t,sr+d+t,sr-t+24],c=[4.5,7.5,16.75,19.75,28.5];h=((h-a[0])%24+24)%24+a[0];for(var i=0;i<4;i++){if(h<=a[i+1])return(c[i]+((h-a[i])/(a[i+1]-a[i]))*(c[i+1]-c[i]))%24}return h%24}";
+
+export function warpHour(h: number, sr: number, ss: number): number {
+  const d = (((ss - sr) % 24) + 24) % 24;
+  const t = Math.min(1.5, d / 4, (24 - d) / 4);
+  const a = [sr - t, sr + t, sr + d - t, sr + d + t, sr - t + 24];
+  const c = [4.5, 7.5, 16.75, 19.75, 28.5];
+  const x = ((((h - a[0]!) % 24) + 24) % 24) + a[0]!;
+  for (let i = 0; i < 4; i++) {
+    if (x <= a[i + 1]!) return (c[i]! + ((x - a[i]!) / (a[i + 1]! - a[i]!)) * (c[i + 1]! - c[i]!)) % 24;
+  }
+  return x % 24;
+}
+
+/**
+ * Where the sun or moon is: x 0→1 across its arc (rise to set), y 0→1 up to
+ * the top. Works when the times cross midnight.
+ */
+export function bodyAt(hour: number, sunrise: number, sunset: number): Sky["body"] {
+  const daySpan = (((sunset - sunrise) % 24) + 24) % 24 || 24;
+  const sinceRise = (((hour - sunrise) % 24) + 24) % 24;
+  const isDay = sinceRise <= daySpan;
+  const x = isDay ? sinceRise / daySpan : (sinceRise - daySpan) / (24 - daySpan);
+  return { kind: isDay ? "sun" : "moon", x, y: Math.sin(Math.PI * x) };
+}
+
 /**
  * @param at a Date, or a fractional hour 0–24
+ * @param opts the day's real sunrise and sunset as fractional hours; the
+ *   colours, stars and phase follow them. Defaults to the canonical day.
  */
 export function skyAt(at: Date | number, opts: SkyOptions = {}): Sky {
-  const sunrise = opts.sunrise ?? 6;
-  const sunset = opts.sunset ?? 18.25;
+  const sunrise = opts.sunrise ?? CANONICAL_SUNRISE;
+  const sunset = opts.sunset ?? CANONICAL_SUNSET;
   const hour = (((typeof at === "number" ? at : hourOf(at)) % 24) + 24) % 24;
+  // Colours, stars and phase are worked out on the canonical day.
+  const c = warpHour(hour, sunrise, sunset);
 
-  let i = STOPS.findIndex((s) => s[0] > hour) - 1;
+  let i = STOPS.findIndex((s) => s[0] > c) - 1;
   if (i < 0) i = STOPS.length - 2;
   const a = STOPS[i]!;
   const b = STOPS[i + 1]!;
-  const t = smooth((hour - a[0]) / (b[0] - a[0]));
+  const t = smooth((c - a[0]) / (b[0] - a[0]));
 
-  const daySpan = sunset - sunrise;
-  const isDay = hour >= sunrise && hour <= sunset;
-  let x: number;
-  if (isDay) x = (hour - sunrise) / daySpan;
-  else {
-    const nightSpan = 24 - daySpan;
-    const sinceSet = (hour - sunset + 24) % 24;
-    x = sinceSet / nightSpan;
-  }
-  const y = Math.sin(Math.PI * x);
+  const starsIn = Math.min(1, Math.max(0, (c - (CANONICAL_SUNSET + 0.5)) / 1.2));
+  const starsOut = Math.min(1, Math.max(0, (CANONICAL_SUNRISE - 0.2 - c) / 1.2));
+  const stars = c > 12 ? starsIn : starsOut;
 
-  const starsIn = Math.min(1, Math.max(0, (hour - (sunset + 0.5)) / 1.2));
-  const starsOut = Math.min(1, Math.max(0, (sunrise - 0.2 - hour) / 1.2));
-  const stars = hour > 12 ? starsIn : starsOut;
-
-  const phase = phaseAt(hour, sunrise, sunset);
+  const phase = phaseAt(c, CANONICAL_SUNRISE, CANONICAL_SUNSET);
   const mid = mixColor(a[2], b[2], t);
   return {
     hour,
@@ -172,7 +204,7 @@ export function skyAt(at: Date | number, opts: SkyOptions = {}): Sky {
     mid,
     horizon: mixColor(a[3], b[3], t),
     glow: mixColor(a[4], b[4], t),
-    body: { kind: isDay ? "sun" : "moon", x, y },
+    body: bodyAt(hour, sunrise, sunset),
     stars,
     dark: luminance(mid) < DARK_BELOW,
   };

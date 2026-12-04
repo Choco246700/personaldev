@@ -272,6 +272,11 @@ export const preferencesInput = z.object({
   /** Email reminders that fire while LifePilot isn't open (only to a confirmed address). */
   emailReminders: z.boolean(),
   weekStartsOn: z.union([z.literal(0), z.literal(1)]),
+  /**
+   * Where sunrise and sunset are worked out for, rounded to about a kilometre.
+   * Null: estimated from the time zone.
+   */
+  location: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).nullable(),
 });
 export type Preferences = z.infer<typeof preferencesInput>;
 export const preferencesPatch = preferencesInput.partial();
@@ -290,6 +295,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   browserNotifications: false,
   emailReminders: true,
   weekStartsOn: 1,
+  location: null,
 };
 
 // ── Plan acceptance ─────────────────────────────────────────────────────

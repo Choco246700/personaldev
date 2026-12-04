@@ -1,5 +1,6 @@
 import "server-only";
 import { DEFAULT_PREFERENCES, preferencesInput, preferencesPatch, type Preferences } from "@lifepilot/core/schemas";
+import { coarsePlace } from "@lifepilot/core/sun";
 import { isValidTimeZone } from "@lifepilot/core/time";
 import { preferences } from "@lifepilot/db";
 import { eq } from "drizzle-orm";
@@ -18,6 +19,8 @@ export async function updatePreferences(userId: string, raw: unknown): Promise<P
   if (patch.timezone && !isValidTimeZone(patch.timezone)) {
     throw new HttpError(422, "invalid", "That time zone isn't recognised.");
   }
+  // Sun times don't need more than about a kilometre, so nothing finer is kept.
+  if (patch.location) patch.location = coarsePlace(patch.location);
   const next = preferencesInput.parse({ ...(await getPreferences(userId)), ...patch });
   await db
     .insert(preferences)

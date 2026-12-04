@@ -2,6 +2,7 @@
 
 import type { Preferences, SkyMode } from "@lifepilot/core/schemas";
 import { skyAt } from "@lifepilot/core/sky";
+import { coarsePlace } from "@lifepilot/core/sun";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Download, Fingerprint, Laptop, Plus, Smartphone, Trash2 } from "lucide-react";
@@ -222,7 +223,80 @@ function SkySection() {
           );
         })}
       </div>
+      <SunRow />
     </Section>
+  );
+}
+
+/** Where sunrise and sunset come from: the time zone (default) or the device's location. */
+function SunRow() {
+  const { sun, setPlace } = useSky();
+  const { data: prefs } = usePreferences();
+  const update = useUpdatePreferences();
+  const [locating, setLocating] = useState(false);
+  const mounted = useMounted();
+  const zone = mounted ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
+  const city = zone.split("/").pop()?.replace(/_/g, " ") ?? "";
+  const saved = Boolean(prefs?.location);
+
+  const today = !sun
+    ? "Your time zone doesn’t name a place, so the sky uses a standard day (sunrise 6:00, sunset 18:15)."
+    : sun.polar === "day"
+      ? "The sun doesn’t set today where you are."
+      : sun.polar === "night"
+        ? "The sun doesn’t rise today where you are."
+        : `Today: sunrise ${format(sun.sunrise!, "H:mm")}, sunset ${format(sun.sunset!, "H:mm")}.`;
+  const source = saved ? "Worked out for your location, to within about a kilometre." : `Estimated from your time zone${city ? ` (${city})` : ""}, so it can be off by a few minutes.`;
+
+  function locate() {
+    if (!("geolocation" in navigator)) return toast.error("This browser can’t share its location.");
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const place = coarsePlace({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+        update.mutate(
+          { location: place },
+          {
+            onSuccess: () => {
+              setPlace(place);
+              toast.success("Sunrise and sunset now follow your location.");
+            },
+            onSettled: () => setLocating(false),
+          },
+        );
+      },
+      (err) => {
+        setLocating(false);
+        toast.error(
+          err.code === err.PERMISSION_DENIED
+            ? "Location access is blocked. Allow it for this site in your browser’s settings, or keep using your time zone."
+            : "Couldn’t get your location. Try again in a moment.",
+        );
+      },
+      { enableHighAccuracy: false, timeout: 15_000, maximumAge: 60 * 60 * 1000 },
+    );
+  }
+
+  function useZone() {
+    update.mutate({ location: null }, { onSuccess: () => setPlace(null) });
+  }
+
+  return (
+    <div className="mt-4 border-t border-line pt-1">
+      <Row label="Sunrise and sunset" hint={mounted ? `${today} ${sun ? source : ""}` : undefined}>
+        {saved ? (
+          <Button size="sm" variant="ghost" onClick={useZone} loading={update.isPending && !locating}>
+            Use my time zone instead
+          </Button>
+        ) : null}
+        <Button size="sm" onClick={locate} loading={locating}>
+          {saved ? "Update location" : "Use my location"}
+        </Button>
+      </Row>
+      <p className="max-w-xl pb-2 text-[13px] text-pretty text-fg-faint">
+        Your location is only used to work out the sun’s times. It’s rounded to about a kilometre before it’s saved, and you can remove it any time.
+      </p>
+    </div>
   );
 }
 

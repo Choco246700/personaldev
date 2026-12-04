@@ -48,12 +48,20 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
 function ShellInner({ user, children }: { user: ShellUser; children: React.ReactNode }) {
   const { openCapture, setSearchOpen } = useUI();
   const { data: prefs } = usePreferences();
-  const { setMode } = useSky();
+  const { setMode, setPlace } = useSky();
 
   // The account's sky preference wins over the device's.
   useEffect(() => {
     if (prefs?.skyMode) setMode(prefs.skyMode);
   }, [prefs?.skyMode, setMode]);
+  // Sun times follow the saved location; without one they're estimated from the time zone.
+  const lat = prefs?.location?.lat;
+  const lon = prefs?.location?.lon;
+  const loaded = Boolean(prefs);
+  useEffect(() => {
+    if (!loaded) return;
+    setPlace(lat !== undefined && lon !== undefined ? { lat, lon } : null);
+  }, [loaded, lat, lon, setPlace]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
