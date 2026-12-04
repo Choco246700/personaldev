@@ -13,6 +13,7 @@
     "db:studio": "pnpm --filter @lifepilot/db studio",
     "worker": "cd workers/background && uv run --env-file ../../apps/web/.env.local lifepilot-worker",
     "test:worker": "cd workers/background && uv run pytest -q",
-    "mailbox": "cd workers/background && uv run --env-file ../../apps/web/.env.local lifepilot-mailbox"
+    "mailbox": "cd workers/background && uv run --env-file ../../apps/web/.env.local lifepilot-mailbox",
+    "storage:copy": "cd workers/background && uv run --env-file ../../apps/web/.env.local lifepilot-storage-copy"
   }
 }

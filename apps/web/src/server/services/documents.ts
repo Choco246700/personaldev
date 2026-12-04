@@ -14,7 +14,7 @@ import { documents, reminders, workerStatus } from "@lifepilot/db";
 import { and, asc, desc, eq, getTableColumns, gte, ilike, isNotNull, lte, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
-import { storage } from "../storage";
+import { MissingFileError, storage } from "../storage";
 
 const { text: _text, search: _search, ...listColumns } = getTableColumns(documents);
 export type DocumentRow = typeof documents.$inferSelect;
@@ -130,11 +130,15 @@ export async function readDocumentFile(userId: string, id: string, which: "origi
     .from(documents)
     .where(and(eq(documents.id, id), eq(documents.userId, userId)));
   if (!doc) throw notFound("That document");
-  if (which === "thumb") {
-    if (!doc.thumbKey) throw notFound("A preview for that document");
-    return { bytes: await storage.get(doc.thumbKey), mimeType: "image/webp", fileName: `${doc.fileName}.webp` };
+  if (which === "thumb" && !doc.thumbKey) throw notFound("A preview for that document");
+  try {
+    if (which === "thumb") return { bytes: await storage.get(doc.thumbKey!), mimeType: "image/webp", fileName: `${doc.fileName}.webp` };
+    return { bytes: await storage.get(doc.storageKey), mimeType: doc.mimeType, fileName: doc.fileName };
+  } catch (e) {
+    // The row exists but the file doesn't: usually storage was switched without copying files across (pnpm storage:copy).
+    if (e instanceof MissingFileError) throw new HttpError(410, "file_missing", "This document's file is missing from storage. Its details and the text read from it are still here.");
+    throw e;
   }
-  return { bytes: await storage.get(doc.storageKey), mimeType: doc.mimeType, fileName: doc.fileName };
 }
 
 /**

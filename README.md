@@ -52,6 +52,10 @@ Gmail allows about 500 emails a day from a personal account, and `SMTP_FROM` mus
 
 What's sent: a confirmation link on sign-up (an account can't be signed in to until its email is confirmed; the link signs it in), a note to the owner when someone tries to sign up with an address that already has an account (the form answers the same either way, so it can't be used to find out who has one), password reset links (valid for an hour, usable once; a reset signs out every device), and reminders that come due while LifePilot isn't open. Reminder emails only go to confirmed addresses, respect quiet hours, and can be turned off in Settings. An open tab gets two minutes to show a reminder before it's emailed, so nobody gets both.
 
+### File storage
+
+Documents are stored on the server's disk (`STORAGE_DIR`) by default. To share them between several servers, or keep them off the server, use any S3-compatible bucket: Cloudflare R2 and Backblaze B2 both have free tiers of about 10 GB. Fill in the `S3_` settings in `apps/web/.env.local` (see `.env.example`), copy any existing files across with `pnpm storage:copy` (it can be run again safely and leaves the originals alone), then set `STORAGE_DRIVER=s3` and restart. Files are encrypted before they're uploaded, so the provider only ever holds ciphertext.
+
 `DOCUMENTS_KEY` encrypts every stored file. Back it up somewhere safe: if it's lost, the stored files can't be opened.
 
 If you change `packages/db/src/schema.ts`, run `pnpm db:generate` to write a new migration, then run `pnpm db:migrate`.
@@ -69,7 +73,7 @@ The web tests run the server services against a real database. They create and d
 createdb lifepilot_test
 DATABASE_URL=postgres://localhost:5432/lifepilot_test pnpm db:migrate
 pnpm --filter @lifepilot/web test       # set TEST_DATABASE_URL to use another database
-pnpm test:worker                        # documents, OCR, encryption and email delivery (needs Tesseract and the test database)
+pnpm test:worker                        # documents, OCR, encryption, S3 storage and email delivery (needs Tesseract and the test database)
 ```
 
 ## How a few things work
@@ -86,6 +90,5 @@ pnpm test:worker                        # documents, OCR, encryption and email d
 ## Not built yet
 
 - Reminders reach you in the app, as browser notifications, and by email. Phone push notifications come with the mobile app.
-- Files are stored on the server's disk. Running more than one web server needs shared storage such as S3, which isn't wired up yet.
 - Email from a personal Gmail account is fine for a small number of users. Past a few hundred emails a day, or to send from your own domain with SPF and DKIM set up, you'll want a proper sending service.
 - Still to come: the assistant (answering questions from your own documents with sources), goals and habits, finances, family sharing, and the Expo mobile app.

@@ -16,7 +16,7 @@ import threading
 
 from lifepilot_documents.jobs import DocumentWorker
 from lifepilot_documents.reader import OcrConfig
-from lifepilot_documents.sealed import Storage, load_key
+from lifepilot_documents.sealed import Storage, load_key, store_from_env
 from lifepilot_mail.outbox import MailWorker
 from lifepilot_mail.sender import SmtpConfig
 
@@ -28,14 +28,15 @@ log = logging.getLogger("lifepilot")
 def main() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
     dsn = os.environ.get("DATABASE_URL")
-    root = os.environ.get("STORAGE_DIR")
-    if not dsn or not root:
-        sys.exit("Set DATABASE_URL and STORAGE_DIR (and DOCUMENTS_KEY). From the repository root, `pnpm worker` loads apps/web/.env.local.")
+    if not dsn:
+        sys.exit("Set DATABASE_URL (and DOCUMENTS_KEY, and STORAGE_DIR or the S3_ settings). From the repository root, `pnpm worker` loads apps/web/.env.local.")
+    store = store_from_env()
+    log.info("documents: files are stored %s", f"in the bucket {store.bucket}" if store.kind == "s3" else f"in {store.root}")
     app_url = os.environ.get("APP_URL") or os.environ.get("BETTER_AUTH_URL") or "http://localhost:3000"
     stop = threading.Event()
 
     jobs: list[tuple[str, object]] = [
-        ("documents", DocumentWorker(dsn, Storage(root, load_key(os.environ.get("DOCUMENTS_KEY"))), OcrConfig(), stop)),
+        ("documents", DocumentWorker(dsn, Storage(store, load_key(os.environ.get("DOCUMENTS_KEY"))), OcrConfig(), stop)),
         ("mail", MailWorker(dsn, SmtpConfig.from_env(), app_url, stop)),
     ]
     secret = os.environ.get("WORKER_SECRET")

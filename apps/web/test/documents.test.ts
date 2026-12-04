@@ -102,6 +102,15 @@ describe("privacy and lifecycle", () => {
   });
 });
 
+describe("a stored file that has gone missing", () => {
+  it("is reported as missing (410), and the document's details stay", async () => {
+    const { document: doc } = await uploadDocument(A, pdf("missing"));
+    const { storage } = await import("@/server/storage");
+    await storage.remove(doc.storageKey);
+    await expect(readDocumentFile(A, doc.id, "original")).rejects.toMatchObject({ status: 410, code: "file_missing" });
+  });
+});
+
 describe("what the reader found", () => {
   it("is searchable once read", async () => {
     const { document: doc } = await uploadDocument(A, pdf("x"));

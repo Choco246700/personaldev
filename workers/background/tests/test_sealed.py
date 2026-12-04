@@ -3,7 +3,7 @@ import os
 import pytest
 from cryptography.exceptions import InvalidTag
 
-from lifepilot_documents.sealed import Storage, seal, unseal
+from lifepilot_documents.sealed import DiskStore, Storage, seal, unseal
 
 KEY = os.urandom(32)
 
@@ -26,7 +26,7 @@ def test_a_file_moved_to_another_path_or_tampered_with_does_not_open():
 
 
 def test_storage_rejects_paths_outside_its_folder(tmp_path):
-    s = Storage(str(tmp_path), KEY)
+    s = Storage(DiskStore(str(tmp_path)), KEY)
     s.put("user1/doc1.thumb", b"img")
     assert s.get("user1/doc1.thumb") == b"img"
     assert (tmp_path / "user1" / "doc1.thumb").read_bytes()[:4] == b"LPE1"
