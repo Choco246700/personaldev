@@ -91,6 +91,24 @@ def test_sends_queued_email_and_forgets_the_body(conn, smtp):
     assert r["text_body"] is None and r["html_body"] is None, "reset links don't stay in the database"
 
 
+def test_test_addresses_are_skipped_on_a_real_mail_server(conn, smtp):
+    inbox, local = smtp
+    # The same inbox, reached by a name that isn't localhost, stands in for a real provider like Gmail.
+    real = SmtpConfig(host="mail.lifepilot.internal", port=local.port, security="none", user=None, password=None, from_addr=local.from_addr, timeout=5)
+    worker = MailWorker(DSN, real, "https://app.test", threading.Event())
+    ids = [queue(conn, a) for a in ("kofi@example.test", "ama@example.com", "x@sub.example.org", "esi@sample.invalid")]
+    worker.process_batch(conn)
+    for id_ in ids:
+        r = row(conn, id_)
+        assert r["status"] == "failed" and "reserved for testing" in r["error"]
+        assert r["text_body"] is None
+    assert inbox.messages == []
+    assert not worker._undeliverable("me@gmail.com")
+    assert not worker._undeliverable("me@examplecorp.com")
+    # The local dev mailbox still catches them.
+    assert not MailWorker(DSN, local, "https://app.test", threading.Event())._undeliverable("kofi@example.test")
+
+
 def test_refused_address_fails_without_retrying(conn, smtp):
     _, cfg = smtp
     id_ = queue(conn, "ghost@nowhere.test")

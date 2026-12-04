@@ -20,6 +20,11 @@ from .sender import PermanentFailure, SmtpConfig, SmtpSender, TemporaryFailure, 
 
 log = logging.getLogger("lifepilot.mail")
 
+# Domains reserved for examples and testing (RFC 2606, RFC 6761): mail to them can't be delivered.
+RESERVED_TLDS = (".test", ".example", ".invalid", ".localhost")
+RESERVED_DOMAINS = {"example.com", "example.net", "example.org"}
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
 BATCH = 20
 POLL_SECONDS = 15
 # Pause before each retry, in seconds: 1 min, 5 min, 30 min, 2 h, 6 h. Then give up.
@@ -65,8 +70,21 @@ class MailWorker:
         rows = conn.execute(CLAIM).fetchall()
         if not rows:
             return 0
+        deliverable = []
+        for row in rows:
+            if self._undeliverable(row["to_address"]):
+                # A real mail server would only bounce it back to the sender's own inbox.
+                log.info("mail: skipped %s to %s: test address", row["kind"], _mask(row["to_address"]))
+                conn.execute(
+                    "update email_outbox set status = 'failed', error = %s, locked_at = null, text_body = null, html_body = null where id = %s",
+                    ("Not sent: the address is on a domain reserved for testing, which can't receive email.", row["id"]),
+                )
+            else:
+                deliverable.append(row)
+        if not deliverable:
+            return len(rows)
         with SmtpSender(self.cfg) as sender:
-            for row in rows:
+            for row in deliverable:
                 try:
                     msg = build_message(self.cfg, to=row["to_address"], subject=row["subject"], text=row["text_body"], html=row["html_body"], app_url=self.app_url)
                     sender.send(msg)
@@ -88,6 +106,20 @@ class MailWorker:
                     )
                     log.info("mail: sent %s to %s", row["kind"], _mask(row["to_address"]))
         return len(rows)
+
+    def _undeliverable(self, address: str) -> bool:
+        """
+        Addresses on reserved test domains, such as local test accounts at
+        example.test. Sent through a real mail server they only bounce back
+        to the sending inbox; the local dev mailbox still gets them.
+        """
+        assert self.cfg
+        if self.cfg.host.lower() in LOCAL_HOSTS:
+            return False
+        domain = address.rpartition("@")[2].strip().lower().rstrip(".")
+        if any(domain == d or domain.endswith(f".{d}") for d in RESERVED_DOMAINS):
+            return True
+        return any(domain == t[1:] or domain.endswith(t) for t in RESERVED_TLDS)
 
     def _retry_later(self, conn: psycopg.Connection, row: dict, error: str) -> None:
         attempts = row["attempts"]
