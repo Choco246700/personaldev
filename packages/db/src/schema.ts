@@ -297,6 +297,10 @@ export const documents = pgTable(
     text: text(),
     textSource: text(),
     findings: jsonb().$type<{ kind: string; date: string; context: string }[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Languages asked for with "Read again"; null reads in the account's languages. */
+    languages: text().array(),
+    /** Languages OCR used the last time it ran on this document (e.g. "eng+fra"). */
+    ocrLanguages: text("ocr_languages"),
     suggestedCategory: documentCategory("suggested_category"),
     /** Confirmed by the user, never set by the reader on its own. */
     expiresOn: date({ mode: "string" }),
@@ -355,6 +359,16 @@ export const preferences = pgTable("preferences", {
 });
 
 /** Append-only record of sensitive operations (exports, deletions, session revocations). */
+/**
+ * What the background worker reports about itself, such as the OCR languages
+ * installed where it runs, so the app can offer only those.
+ */
+export const workerStatus = pgTable("worker_status", {
+  key: text().primaryKey(),
+  value: jsonb().notNull(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
 export const auditLog = pgTable(
   "audit_log",
   {

@@ -1,6 +1,6 @@
 "use client";
 
-import type { Preferences, SkyMode } from "@lifepilot/core/schemas";
+import type { OcrLanguage, Preferences, SkyMode } from "@lifepilot/core/schemas";
 import { skyAt } from "@lifepilot/core/sky";
 import { coarsePlace } from "@lifepilot/core/sun";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import { Download, Fingerprint, Laptop, Plus, Smartphone, Trash2 } from "lucide-
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { LanguagePicker } from "@/components/documents/language-picker";
 import { useSky } from "@/components/sky/sky-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -25,6 +26,7 @@ const SECTIONS = [
   ["day", "Your day"],
   ["sky", "Sky"],
   ["notifications", "Notifications"],
+  ["documents", "Documents"],
   ["areas", "Areas"],
   ["security", "Sign-in & security"],
   ["data", "Your data"],
@@ -63,6 +65,7 @@ export function SettingsView({ user }: { user: SettingsUser }) {
             <Day prefs={prefs} />
             <SkySection />
             <Notifications prefs={prefs} user={user} />
+            <DocumentsSection prefs={prefs} />
           </>
         ) : (
           <div className="mt-10 h-64 animate-pulse rounded-[16px] bg-well" />
@@ -297,6 +300,20 @@ function SunRow() {
         Your location is only used to work out the sun’s times. It’s rounded to about a kilometre before it’s saved, and you can remove it any time.
       </p>
     </div>
+  );
+}
+
+/** Languages documents are read in (OCR). A single document can be read again in others from its panel. */
+function DocumentsSection({ prefs }: { prefs: Preferences }) {
+  const update = useUpdatePreferences();
+  return (
+    <Section
+      id="documents"
+      title="Documents"
+      description="The languages your documents are usually written in. Scans and photos are read in these; a document in another language can be read again in its own from its panel."
+    >
+      <LanguagePicker label="Document languages" value={prefs.documentLanguages} onChange={(next) => update.mutate({ documentLanguages: next as OcrLanguage[] })} />
+    </Section>
   );
 }
 

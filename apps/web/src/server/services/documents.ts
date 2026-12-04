@@ -6,10 +6,11 @@ import {
   MAX_DOCUMENT_BYTES,
   documentPatch,
   documentQuery,
+  documentReread,
   documentRemindersInput,
   type DocumentCategory,
 } from "@lifepilot/core/schemas";
-import { documents, reminders } from "@lifepilot/db";
+import { documents, reminders, workerStatus } from "@lifepilot/db";
 import { and, asc, desc, eq, getTableColumns, gte, ilike, isNotNull, lte, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { HttpError, notFound } from "../http";
@@ -136,16 +137,31 @@ export async function readDocumentFile(userId: string, id: string, which: "origi
   return { bytes: await storage.get(doc.storageKey), mimeType: doc.mimeType, fileName: doc.fileName };
 }
 
-/** Puts a document whose reading failed back in the queue. */
-export async function retryDocument(userId: string, id: string) {
+/**
+ * Reads a document again: one that couldn't be read, or one that was, in
+ * other languages (say a French lease first read as English). Without
+ * languages it's read in the account's document languages.
+ */
+export async function rereadDocument(userId: string, id: string, raw: unknown = {}) {
+  const { languages } = documentReread.parse(raw ?? {});
   const [doc] = await db
     .update(documents)
-    .set({ status: "queued", attempts: 0, error: null, lockedAt: null })
-    .where(and(eq(documents.id, id), eq(documents.userId, userId), eq(documents.status, "failed")))
+    .set({ status: "queued", attempts: 0, error: null, lockedAt: null, languages: languages ?? null })
+    .where(and(eq(documents.id, id), eq(documents.userId, userId), or(eq(documents.status, "failed"), eq(documents.status, "ready"))))
     .returning(listColumns);
-  if (!doc) throw new HttpError(409, "not_failed", "Only a document that couldn't be read can be tried again.");
+  if (!doc) {
+    const [exists] = await db.select({ id: documents.id }).from(documents).where(and(eq(documents.id, id), eq(documents.userId, userId)));
+    if (!exists) throw notFound("That document");
+    throw new HttpError(409, "busy", "This document is being read right now. Try again once it's done.");
+  }
   await notifyWorker(id);
   return doc;
+}
+
+/** OCR languages installed where the worker runs; null if no worker has reported yet. */
+export async function installedOcrLanguages(): Promise<{ installed: string[] | null; reportedAt: Date | null }> {
+  const [row] = await db.select().from(workerStatus).where(eq(workerStatus.key, "ocr_languages"));
+  return { installed: Array.isArray(row?.value) ? (row.value as string[]) : null, reportedAt: row?.updatedAt ?? null };
 }
 
 /**

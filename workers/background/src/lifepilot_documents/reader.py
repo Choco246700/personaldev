@@ -45,6 +45,22 @@ class OcrConfig:
     timeout: int = 90
 
 
+def installed_languages(command: str = "tesseract") -> list[str]:
+    """Language packs Tesseract has where this worker runs (without its helper data such as "osd")."""
+    try:
+        out = subprocess.run([command, "--list-langs"], capture_output=True, timeout=20, check=True)
+    except (FileNotFoundError, subprocess.SubprocessError):
+        return []
+    lines = out.stdout.decode(errors="replace").splitlines()[1:]  # first line is a heading
+    return sorted(l.strip() for l in lines if l.strip() and l.strip() not in {"osd", "equ", "snum"})
+
+
+def choose_languages(wanted: list[str] | None, installed: list[str], fallback: str) -> str:
+    """The wanted languages that are installed, joined for Tesseract ("eng+fra"), or the fallback."""
+    usable = [code for code in (wanted or []) if code in installed] if installed else list(wanted or [])
+    return "+".join(dict.fromkeys(usable)) or fallback
+
+
 def ocr_image(image: Image.Image, cfg: OcrConfig) -> str:
     """Runs Tesseract on one image. Small images are enlarged first; OCR misses small print."""
     img = image.convert("L")

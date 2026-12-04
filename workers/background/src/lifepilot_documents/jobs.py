@@ -11,13 +11,14 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from dataclasses import replace
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .findings import find_dates, guess_category
-from .reader import OcrConfig, UnreadableDocument, read_document
+from .reader import OcrConfig, UnreadableDocument, choose_languages, installed_languages, read_document
 from .sealed import Storage
 
 log = logging.getLogger("lifepilot.documents")
@@ -36,7 +37,7 @@ where id = (
   for update skip locked
   limit 1
 )
-returning id, user_id, storage_key, mime_type, file_name, attempts
+returning id, user_id, storage_key, mime_type, file_name, attempts, languages
 """
 
 # A worker that died mid-document leaves it in `processing`; after the last attempt, give up on it.
@@ -53,14 +54,28 @@ class DocumentWorker:
         self.storage = storage
         self.ocr = ocr
         self.stop = stop
+        self.installed: list[str] = []
 
     @property
     def stopping(self) -> bool:
         return self.stop.is_set()
 
+    def publish_languages(self, conn: psycopg.Connection) -> None:
+        """Tells the app which OCR languages are installed here, so Settings offers only those."""
+        self.installed = installed_languages(self.ocr.command)
+        conn.execute(
+            """
+            insert into worker_status (key, value, updated_at) values ('ocr_languages', %s, now())
+            on conflict (key) do update set value = excluded.value, updated_at = now()
+            """,
+            (Jsonb(self.installed),),
+        )
+        log.info("documents: OCR languages installed: %s", ", ".join(self.installed) or "none")
+
     def run(self) -> None:
         with psycopg.connect(self.dsn, autocommit=True, row_factory=dict_row) as conn:
             conn.execute("listen document_jobs")
+            self.publish_languages(conn)
             log.info("documents: ready")
             while not self.stopping:
                 conn.execute(ABANDON)
@@ -78,12 +93,16 @@ class DocumentWorker:
         started = time.monotonic()
         thumb_key = f"{job['storage_key']}.thumb"
         try:
-            data = self.storage.get(job["storage_key"])
-            result = read_document(data, job["mime_type"], self.ocr)
             pref = conn.execute(
-                "select data->>'dateOrder' as date_order from preferences where user_id = %s", (job["user_id"],)
-            ).fetchone()
-            date_order = (pref or {}).get("date_order") or "DMY"
+                "select data->>'dateOrder' as date_order, data->'documentLanguages' as languages from preferences where user_id = %s",
+                (job["user_id"],),
+            ).fetchone() or {}
+            date_order = pref.get("date_order") or "DMY"
+            # "Read again in…" wins; otherwise the account's languages; otherwise the server default.
+            wanted = job["languages"] or pref.get("languages")
+            languages = choose_languages(wanted if isinstance(wanted, list) else None, self.installed, self.ocr.languages)
+            data = self.storage.get(job["storage_key"])
+            result = read_document(data, job["mime_type"], replace(self.ocr, languages=languages))
             findings = [f.as_dict() for f in find_dates(result.text, date_order)]
             category = guess_category(result.text, job["file_name"])
             if result.preview:
@@ -92,17 +111,18 @@ class DocumentWorker:
             saved = conn.execute(
                 """
                 update documents set status = 'ready', text = %s, text_source = %s, page_count = %s,
-                  findings = %s, suggested_category = %s, thumb_key = %s,
+                  findings = %s, suggested_category = %s, thumb_key = %s, ocr_languages = %s,
                   processed_at = now(), locked_at = null, error = null
                 where id = %s
                 returning id
                 """,
                 (result.text or None, result.source, result.page_count, Jsonb(findings), category,
-                 thumb_key if result.preview else None, doc_id),
+                 thumb_key if result.preview else None,
+                 languages if result.source in ("ocr", "mixed") else None, doc_id),
             ).fetchone()
             if not saved:  # deleted while we were reading it
                 self.storage.remove(thumb_key)
-            log.info("read %s: %s, %d chars, %d dates, %.1fs", doc_id, result.source, len(result.text),
+            log.info("read %s: %s (%s), %d chars, %d dates, %.1fs", doc_id, result.source, languages, len(result.text),
                      len(findings), time.monotonic() - started)
         except UnreadableDocument as e:
             self.fail(conn, doc_id, str(e), final=True)

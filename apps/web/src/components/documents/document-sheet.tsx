@@ -11,7 +11,7 @@ import {
   type FindingKind,
 } from "@lifepilot/core/schemas";
 import { format, parseISO } from "date-fns";
-import { Bell, Check, Download, ExternalLink, MoreHorizontal, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+import { Bell, Check, Download, ExternalLink, Languages, MoreHorizontal, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button, IconButton, Spinner } from "@/components/ui/button";
@@ -20,8 +20,9 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Sheet } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { useDeleteDocument, useDocument, useDocumentReminders, useRetryDocument, useUpdateDocument } from "@/lib/queries";
+import { useDeleteDocument, useDocument, useDocumentReminders, usePreferences, useRetryDocument, useUpdateDocument } from "@/lib/queries";
 import type { DocumentDetailDTO } from "@/lib/types";
+import { LanguagePicker, languageNames } from "./language-picker";
 import { fileUrl, isReading } from "./paper";
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -63,6 +64,7 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
   const [title, setTitle] = useState(doc.title);
   const [notes, setNotes] = useState(doc.notes ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [rereading, setRereading] = useState(false);
   useEffect(() => setTitle(doc.title), [doc.title]);
 
   const save = (body: Record<string, unknown>, done?: string) =>
@@ -91,6 +93,11 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
               <MenuItem icon={<Download />} onSelect={() => window.location.assign(fileUrl(doc, { download: true }))}>
                 Download original
               </MenuItem>
+              {!reading ? (
+                <MenuItem icon={<Languages />} onSelect={() => setRereading(true)}>
+                  Read again…
+                </MenuItem>
+              ) : null}
               <MenuSeparator />
               <MenuItem danger icon={<Trash2 />} onSelect={() => setConfirmDelete(true)}>
                 Delete document
@@ -229,6 +236,12 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
             {DOCUMENT_TYPES[doc.mimeType as keyof typeof DOCUMENT_TYPES] ?? doc.mimeType}
             {doc.pageCount && doc.pageCount > 1 ? `, ${doc.pageCount} pages` : ""}, {(doc.sizeBytes / 1024 / 1024).toFixed(doc.sizeBytes > 1024 * 1024 ? 1 : 2)} MB
           </dd>
+          {doc.ocrLanguages ? (
+            <>
+              <dt className="text-fg-faint">Read in</dt>
+              <dd className="text-fg-muted">{languageNames(doc.ocrLanguages)}</dd>
+            </>
+          ) : null}
           <dt className="text-fg-faint">Added</dt>
           <dd className="text-fg-muted">{format(new Date(doc.createdAt), "d MMMM yyyy, H:mm")}</dd>
           <dt className="text-fg-faint">Stored</dt>
@@ -237,6 +250,7 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentDetailDTO; onClose: () 
       </div>
 
       <DeleteDialog doc={doc} open={confirmDelete} onOpenChange={setConfirmDelete} onDeleted={onClose} />
+      <RereadDialog doc={doc} open={rereading} onOpenChange={setRereading} />
     </>
   );
 }
@@ -395,6 +409,49 @@ function DeleteDialog({ doc, open, onOpenChange, onDeleted }: { doc: DocumentDet
             }
           >
             Delete document
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Read a document again, in the languages it's actually in. */
+function RereadDialog({ doc, open, onOpenChange }: { doc: DocumentDetailDTO; open: boolean; onOpenChange: (v: boolean) => void }) {
+  const { data: prefs } = usePreferences();
+  const retry = useRetryDocument();
+  const initial = doc.languages?.length ? doc.languages : doc.ocrLanguages ? doc.ocrLanguages.split("+") : (prefs?.documentLanguages ?? ["eng"]);
+  const [languages, setLanguages] = useState<string[]>(initial);
+  useEffect(() => {
+    if (open) setLanguages(initial);
+    // Reset each time it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent title="Read again" description="Pick the languages this document is written in. LifePilot reads it again and looks for dates afresh; dates you’ve already set stay as they are.">
+        <LanguagePicker label="Languages this document is in" value={languages} onChange={setLanguages} />
+        <div className="mt-6 flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            loading={retry.isPending}
+            onClick={() =>
+              retry.mutate(
+                { id: doc.id, languages },
+                {
+                  onSuccess: () => {
+                    onOpenChange(false);
+                    toast.success(`Reading it again in ${languageNames(languages)}.`);
+                  },
+                },
+              )
+            }
+          >
+            Read again
           </Button>
         </div>
       </DialogContent>

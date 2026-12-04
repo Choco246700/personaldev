@@ -369,10 +369,14 @@ export function useDeleteDocument() {
   });
 }
 
+/** Read a document again; `languages` reads it in those instead of the account's. */
 export function useRetryDocument() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api(`/documents/${id}/retry`, { method: "POST" }),
+    mutationFn: (arg: string | { id: string; languages?: string[] }) => {
+      const { id, languages } = typeof arg === "string" ? { id: arg, languages: undefined } : arg;
+      return api(`/documents/${id}/retry`, { method: "POST", body: languages ? { languages } : {} });
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.documents }),
     onError,
   });
@@ -388,5 +392,22 @@ export function useDocumentReminders() {
       qc.invalidateQueries({ queryKey: keys.reminders });
     },
     onError,
+  });
+}
+
+export interface OcrLanguageOption {
+  code: string;
+  name: string;
+  /** The date finder knows this language's words. */
+  dates: boolean;
+  /** Installed where the worker runs; null when no worker has reported yet. */
+  installed: boolean | null;
+}
+
+export function useOcrLanguages() {
+  return useQuery({
+    queryKey: ["ocr-languages"],
+    queryFn: () => api<{ languages: OcrLanguageOption[]; reportedAt: string | null }>("/documents/languages"),
+    staleTime: 5 * 60_000,
   });
 }

@@ -14,7 +14,7 @@ import {
   getDocument,
   listDocuments,
   readDocumentFile,
-  retryDocument,
+  rereadDocument,
   updateDocument,
   uploadDocument,
 } from "@/server/services/documents";
@@ -88,11 +88,17 @@ describe("privacy and lifecycle", () => {
     await expect(stat(stored(doc.storageKey))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("only failed documents can be retried", async () => {
+  it("reads a document again, in other languages if asked, but not while it's being read", async () => {
     const { document: doc } = await uploadDocument(A, pdf("retry"));
-    await expect(retryDocument(A, doc.id)).rejects.toMatchObject({ status: 409 });
+    await expect(rereadDocument(A, doc.id)).rejects.toMatchObject({ status: 409 });
     await db.update(documents).set({ status: "failed", error: "x", attempts: 3 }).where(eq(documents.id, doc.id));
-    expect((await retryDocument(A, doc.id)).status).toBe("queued");
+    expect(await rereadDocument(A, doc.id)).toMatchObject({ status: "queued", attempts: 0, error: null, languages: null });
+    await db.update(documents).set({ status: "ready" }).where(eq(documents.id, doc.id));
+    expect(await rereadDocument(A, doc.id, { languages: ["fra", "eng"] })).toMatchObject({ status: "queued", languages: ["fra", "eng"] });
+    await db.update(documents).set({ status: "ready" }).where(eq(documents.id, doc.id));
+    await expect(rereadDocument(A, doc.id, { languages: ["klingon"] })).rejects.toThrow();
+    await expect(rereadDocument(A, doc.id, { languages: ["eng", "fra", "spa", "deu"] })).rejects.toThrow();
+    await expect(rereadDocument(B, doc.id)).rejects.toMatchObject({ status: 404 });
   });
 });
 

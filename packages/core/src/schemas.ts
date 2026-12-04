@@ -181,6 +181,37 @@ export type NoteInput = z.input<typeof noteInput>;
 export const notePatch = noteInput.partial();
 
 // ── Documents ───────────────────────────────────────────────────────────
+/**
+ * Languages documents can be read in: Tesseract's code and the name shown.
+ * `dates`: the date finder also knows this language's words ("expires",
+ * "date d'expiration", …); in the others it still finds dates written in
+ * numbers or with English month names, and the text is still searchable.
+ */
+export const OCR_LANGUAGES = [
+  { code: "eng", name: "English", dates: true },
+  { code: "fra", name: "French", dates: true },
+  { code: "spa", name: "Spanish", dates: true },
+  { code: "por", name: "Portuguese", dates: true },
+  { code: "deu", name: "German", dates: true },
+  { code: "ita", name: "Italian", dates: false },
+  { code: "nld", name: "Dutch", dates: false },
+  { code: "swa", name: "Swahili", dates: false },
+  { code: "yor", name: "Yoruba", dates: false },
+  { code: "ara", name: "Arabic", dates: false },
+  { code: "hin", name: "Hindi", dates: false },
+  { code: "chi_sim", name: "Chinese (Simplified)", dates: false },
+  { code: "rus", name: "Russian", dates: false },
+  { code: "tur", name: "Turkish", dates: false },
+] as const;
+export type OcrLanguage = (typeof OCR_LANGUAGES)[number]["code"];
+const OCR_CODES = OCR_LANGUAGES.map((l) => l.code) as [OcrLanguage, ...OcrLanguage[]];
+/** Reading in more than three languages at once makes Tesseract slower and less accurate. */
+export const MAX_DOCUMENT_LANGUAGES = 3;
+export const documentLanguages = z.array(z.enum(OCR_CODES)).min(1).max(MAX_DOCUMENT_LANGUAGES);
+
+/** "Read again", optionally in other languages than the account's. */
+export const documentReread = z.object({ languages: documentLanguages.optional() });
+
 export const DOCUMENT_CATEGORIES = ["identity", "finance", "home", "health", "education", "work", "vehicle", "other"] as const;
 export type DocumentCategory = (typeof DOCUMENT_CATEGORIES)[number];
 export const DOCUMENT_CATEGORY_LABEL: Record<DocumentCategory, string> = {
@@ -277,6 +308,8 @@ export const preferencesInput = z.object({
    * Null: estimated from the time zone.
    */
   location: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).nullable(),
+  /** Languages the account's documents are usually in, for OCR. */
+  documentLanguages,
 });
 export type Preferences = z.infer<typeof preferencesInput>;
 export const preferencesPatch = preferencesInput.partial();
@@ -296,6 +329,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   emailReminders: true,
   weekStartsOn: 1,
   location: null,
+  documentLanguages: ["eng"],
 };
 
 // ── Plan acceptance ─────────────────────────────────────────────────────
