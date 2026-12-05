@@ -313,6 +313,9 @@ const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
 export const SKY_MODES = ["live", "day", "night"] as const;
 export type SkyMode = (typeof SKY_MODES)[number];
 
+export const REMINDER_SOUNDS = ["chime", "bell", "beep", "none"] as const;
+export type ReminderSound = (typeof REMINDER_SOUNDS)[number];
+
 export const preferencesInput = z.object({
   timezone: z.string().max(64),
   dayStart: hhmm,
@@ -326,6 +329,8 @@ export const preferencesInput = z.object({
   quietStart: hhmm.nullish(),
   quietEnd: hhmm.nullish(),
   browserNotifications: z.boolean(),
+  /** Played when a reminder comes due while LifePilot is open (not during quiet hours). */
+  reminderSound: z.enum(REMINDER_SOUNDS),
   /** Email reminders that fire while LifePilot isn't open (only to a confirmed address). */
   emailReminders: z.boolean(),
   weekStartsOn: z.union([z.literal(0), z.literal(1)]),
@@ -354,6 +359,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   quietStart: "22:30",
   quietEnd: "06:30",
   browserNotifications: false,
+  reminderSound: "chime",
   emailReminders: true,
   weekStartsOn: 1,
   location: null,

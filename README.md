@@ -94,6 +94,6 @@ pnpm test:worker                        # documents, OCR, encryption, S3 storage
 
 ## Not built yet
 
-- Reminders reach you in the app, as browser notifications, and by email. Phone push notifications come with the mobile app.
+- Reminders reach you in the app (with a sound: soft chime, bell or gentle beep, chosen in Settings and silent in quiet hours), as browser notifications, and by email. Sounds are made in the browser with the Web Audio API, so there are no audio files; browsers only allow them once the page has been clicked or typed on, and until then a reminder shows silently. Phone push notifications come with the mobile app.
 - Email from a personal Gmail account is fine for a small number of users. Past a few hundred emails a day, or to send from your own domain with SPF and DKIM set up, you'll want a proper sending service.
 - Still to come: see [ROADMAP.md](ROADMAP.md), including the assistant, the Expo mobile app, and bank and mobile money import. Money is entered by hand; there is no bank or mobile money import yet.

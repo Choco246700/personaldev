@@ -1,12 +1,12 @@
 "use client";
 
 import { COMMON_CURRENCIES } from "@lifepilot/core/money";
-import type { OcrLanguage, Preferences, SkyMode } from "@lifepilot/core/schemas";
+import { REMINDER_SOUNDS, type OcrLanguage, type Preferences, type ReminderSound, type SkyMode } from "@lifepilot/core/schemas";
 import { skyAt } from "@lifepilot/core/sky";
 import { coarsePlace } from "@lifepilot/core/sun";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Download, Fingerprint, Laptop, LogOut, Plus, Smartphone, Trash2, Users } from "lucide-react";
+import { Download, Fingerprint, Laptop, LogOut, Plus, Smartphone, Trash2, Users, Volume2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { api, ApiError } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
 import { signOutHere } from "@/lib/sign-out";
+import { playSound, SOUND_LABELS } from "@/lib/sounds";
 import { useMounted } from "@/lib/use-mounted";
 import { useAreas, useDeleteArea, useHousehold, usePreferences, useSaveArea, useUpdatePreferences, useWorkerStatus } from "@/lib/queries";
 import { CodeEntry } from "../../(auth)/check-email";
@@ -423,7 +424,7 @@ function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser
   }
 
   return (
-    <Section id="notifications" title="Notifications" description="Reminders always appear inside LifePilot. Browser notifications reach you while it’s open in another tab; email reaches you when it isn’t. Phone push notifications arrive with the mobile app.">
+    <Section id="notifications" title="Notifications" description="Reminders always appear inside LifePilot, with a sound if you like. Browser notifications reach you while it’s open in another tab; email reaches you when it isn’t. Phone push notifications arrive with the mobile app.">
       {worker && !worker.running ? (
         <p role="status" className="mb-2 rounded-[14px] bg-warn/15 px-4 py-3 text-[13.5px]">
           Email is delayed right now{worker.emailsWaiting ? `: ${worker.emailsWaiting === 1 ? "1 email is" : `${worker.emailsWaiting} emails are`} waiting to go out` : ""}. Nothing is lost; it goes out as soon as sending is back.
@@ -453,6 +454,36 @@ function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser
           <CodeEntry email={user.email} onConfirmed={() => window.location.assign("/settings?email=confirmed#notifications")} className="max-w-sm pb-4" />
         ) : null}
         </div>
+        <Row label="Reminder sound" hint={prefs.reminderSound === "none" ? "Reminders appear without a sound." : "Plays when a reminder comes due, except in quiet hours."}>
+          <Select
+            aria-label="Reminder sound"
+            className="w-40"
+            value={prefs.reminderSound}
+            onChange={(e) => {
+              const sound = e.target.value as ReminderSound;
+              update.mutate({ reminderSound: sound });
+              void playSound(sound);
+            }}
+          >
+            {REMINDER_SOUNDS.map((s) => (
+              <option key={s} value={s}>
+                {SOUND_LABELS[s]}
+              </option>
+            ))}
+          </Select>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Play the reminder sound"
+            disabled={prefs.reminderSound === "none"}
+            onClick={async () => {
+              if (!(await playSound(prefs.reminderSound))) toast.error("Your browser didn’t play it. Check that this tab isn’t muted and your volume is up.", { description: "Browsers only let a page play sound after you’ve clicked or typed on it." });
+            }}
+          >
+            <Volume2 className="size-4" />
+            Play
+          </Button>
+        </Row>
         <Row label="Browser notifications" hint={permission === "denied" ? "Blocked in your browser's site settings" : undefined}>
           <Switch
             label="Browser notifications"
@@ -466,7 +497,7 @@ function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser
             }}
           />
         </Row>
-        <Row label="Quiet hours" hint="No notifications or reminder emails in this window. Emails go out when it ends, and reminders wait for you in the app.">
+        <Row label="Quiet hours" hint="No notifications, sounds or reminder emails in this window. Emails go out when it ends, and reminders wait for you in the app.">
           <Input type="time" aria-label="Quiet from" className="w-32" defaultValue={prefs.quietStart ?? ""} onBlur={(e) => update.mutate({ quietStart: e.target.value || null })} />
           <span className="text-fg-faint">to</span>
           <Input type="time" aria-label="Quiet until" className="w-32" defaultValue={prefs.quietEnd ?? ""} onBlur={(e) => update.mutate({ quietEnd: e.target.value || null })} />

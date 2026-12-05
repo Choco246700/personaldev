@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { keys, usePreferences } from "@/lib/queries";
+import { playSound, unlockSoundOnFirstTouch } from "@/lib/sounds";
 import type { ReminderDTO } from "@/lib/types";
 
 function inQuietHours(start?: string | null, end?: string | null, now = new Date()) {
@@ -20,7 +21,8 @@ function inQuietHours(start?: string | null, end?: string | null, now = new Date
 /**
  * Delivers reminders while LifePilot is open in any tab: every 30 seconds (and whenever
  * the tab becomes visible) it asks the server to fire what's due, then shows
- * an in-app notice and, if allowed, a browser notification.
+ * an in-app notice, plays the chosen sound (not in quiet hours) and, if
+ * allowed, a browser notification.
  *
  * Push notifications for when the app is closed need the background worker
  * planned for the mobile release; this component is honest about being the
@@ -41,7 +43,8 @@ export function ReminderPoller() {
       qc.invalidateQueries({ queryKey: keys.reminders });
     };
 
-    const deliver = (r: ReminderDTO) => {
+    // `quietSound`: our own sound already played, so the system notification needn't make another.
+    const deliver = (r: ReminderDTO, quietSound: boolean) => {
       toast(r.title, {
         id: `reminder-${r.id}`,
         description: "Reminder",
@@ -56,7 +59,7 @@ export function ReminderPoller() {
         Notification.permission === "granted" &&
         !inQuietHours(p.quietStart, p.quietEnd)
       ) {
-        const n = new Notification(r.title, { body: r.notes ?? "LifePilot reminder", tag: r.id, icon: "/icon.svg" });
+        const n = new Notification(r.title, { body: r.notes ?? "LifePilot reminder", tag: r.id, icon: "/icon.svg", silent: quietSound });
         n.onclick = () => {
           window.focus();
           n.close();
@@ -70,7 +73,10 @@ export function ReminderPoller() {
       try {
         const { fired } = await api<{ fired: ReminderDTO[] }>("/reminders/due", { method: "POST" });
         if (fired.length) {
-          fired.forEach(deliver);
+          // One sound for the whole batch, however many came due at once.
+          const p = prefsRef.current;
+          const heard = !inQuietHours(p?.quietStart, p?.quietEnd) && (await playSound(p?.reminderSound ?? "chime"));
+          fired.forEach((r) => deliver(r, heard));
           qc.invalidateQueries({ queryKey: keys.reminders });
         }
       } catch {
@@ -80,6 +86,7 @@ export function ReminderPoller() {
       }
     };
 
+    const unlock = unlockSoundOnFirstTouch();
     poll();
     const id = window.setInterval(poll, 30_000);
     const onVisible = () => document.visibilityState === "visible" && poll();
@@ -88,6 +95,8 @@ export function ReminderPoller() {
       stopped = true;
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
     };
   }, [qc]);
 
