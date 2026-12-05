@@ -5,7 +5,7 @@
 # Needs two repository secrets (Settings → Secrets and variables → Actions):
 #   LIFEPILOT_URL   the app's address, like https://example.vercel.app
 #   WORKER_SECRET   the same value as the app's WORKER_SECRET
-# Until both are set, the job does nothing.
+# Until both are set, the job fails, so a missing secret shows as a red ✗.
 #
 # GitHub may run scheduled jobs a few minutes late, and pauses them after 60
 # days without any activity in the repository.
@@ -33,8 +33,8 @@ jobs:
           WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
         run: |
           if [ -z "$LIFEPILOT_URL" ] || [ -z "$WORKER_SECRET" ]; then
-            echo "LIFEPILOT_URL or WORKER_SECRET isn't set as a repository secret; nothing to do."
-            exit 0
+            echo "::error::LIFEPILOT_URL or WORKER_SECRET isn't set. Add both under Settings → Secrets and variables → Actions → Repository secrets."
+            exit 1
           fi
           curl --fail-with-body --silent --show-error --max-time 90 \
             -X POST "${LIFEPILOT_URL%/}/api/internal/tick" \
