@@ -3,6 +3,7 @@ import { Hanken_Grotesk, Newsreader } from "next/font/google";
 import { SkyBackdrop } from "@/components/sky/sky-backdrop";
 import { SkyBoot } from "@/components/sky/sky-boot";
 import { SkyProvider } from "@/components/sky/sky-provider";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, siteUrl } from "@/lib/site";
 import "./globals.css";
 
 const newsreader = Newsreader({
@@ -20,10 +21,14 @@ const hanken = Hanken_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: { default: "LifePilot: plan your day, keep what matters", template: "%s · LifePilot" },
-  description:
-    "LifePilot brings your tasks, calendar, reminders and notes together, plans a day you can actually finish, and never moves anything without asking.",
-  applicationName: "LifePilot",
+  metadataBase: new URL(siteUrl()),
+  title: { default: SITE_TITLE, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  openGraph: { type: "website", siteName: SITE_NAME, title: SITE_TITLE, description: SITE_DESCRIPTION, url: "/", locale: "en" },
+  twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
+  // Proves the site to Google Search Console; the code comes from its "HTML tag" option.
+  verification: process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : undefined,
 };
 
 export const viewport: Viewport = {

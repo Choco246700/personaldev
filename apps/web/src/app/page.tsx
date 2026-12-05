@@ -4,10 +4,41 @@ import { Logo } from "@/components/brand";
 import { CaptureDemo } from "@/components/landing/capture-demo";
 import { HeroSky } from "@/components/landing/hero-sky";
 import { PlanDemo } from "@/components/landing/plan-demo";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, siteUrl } from "@/lib/site";
 import { getSession } from "@/server/session";
 
 export const metadata: Metadata = {
-  title: { absolute: "LifePilot: know what today asks of you" },
+  title: { absolute: SITE_TITLE },
+  alternates: { canonical: "/" },
+};
+
+/** What LifePilot does, said plainly: the words people search for, each backed by a real part of the app. */
+const FEATURES = [
+  { t: "Tasks", d: "A to-do list that understands “pay rent every month” or “call mum Thursday 6pm”, with priorities, repeats and due dates." },
+  { t: "Calendar", d: "Your appointments by day, week or month, side by side with the tasks due around them." },
+  { t: "Reminders", d: "In the browser with a sound, or by email, and quiet when you’ve said you don’t want to be disturbed." },
+  { t: "Daily checklist", d: "The small things you mean to do every day, ticked off on your Today page." },
+  { t: "Notes", d: "Quick notes and longer ones, filed by area of your life, searchable from anywhere." },
+  { t: "Documents", d: "IDs, bills, leases and certificates, stored encrypted. LifePilot reads each one and offers to remind you before it expires." },
+  { t: "Goals and habits", d: "Track the habits you’re building and the goals you’re working towards, without guilt when a day slips." },
+  { t: "Money", d: "What you spent and earned this month, in your own currency, compared with last month." },
+  { t: "Household", d: "Share areas like home or bills with the people you live with. Everything else stays private." },
+];
+
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "WebSite", name: SITE_NAME, alternateName: "LifePilot personal organizer", url: `${siteUrl()}/` },
+    {
+      "@type": "WebApplication",
+      name: SITE_NAME,
+      url: `${siteUrl()}/`,
+      description: SITE_DESCRIPTION,
+      applicationCategory: "ProductivityApplication",
+      operatingSystem: "Any (web browser)",
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    },
+  ],
 };
 
 const QUESTIONS = [
@@ -30,12 +61,18 @@ export default async function Home() {
 
   return (
     <div className="relative">
+      <script
+        type="application/ld+json"
+        // Escaped so the data can never close the script tag early.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA).replace(/</g, "\\u003c") }}
+      />
       <header className="sticky top-3 z-40 mx-auto mt-3 flex max-w-[1200px] items-center gap-2 px-3">
         <div className="veil flex h-14 w-full items-center gap-2 !rounded-full pr-2 pl-5">
           <Logo />
           <nav className="ml-8 hidden items-center gap-1 text-[14.5px] text-fg-muted md:flex" aria-label="Page">
             <a href="#capture" className="rounded-full px-3 py-1.5 hover:bg-well hover:text-fg">Capture</a>
             <a href="#plan" className="rounded-full px-3 py-1.5 hover:bg-well hover:text-fg">Planning</a>
+            <a href="#features" className="rounded-full px-3 py-1.5 hover:bg-well hover:text-fg">Features</a>
             <a href="#privacy" className="rounded-full px-3 py-1.5 hover:bg-well hover:text-fg">Privacy</a>
           </nav>
           <div className="ml-auto flex items-center gap-1">
@@ -60,6 +97,7 @@ export default async function Home() {
       <main id="main" className="on-sky">
         {/* Hero: the sky is the product */}
         <section className="mx-auto flex min-h-[calc(100svh-80px)] max-w-[1200px] flex-col px-5 pt-[7vh] pb-6 sm:px-8">
+          <p className="mb-5 text-[13px] font-semibold tracking-[0.14em] text-fg-muted uppercase">LifePilot · personal organizer</p>
           <h1 className="max-w-[15ch] font-display text-display-xl text-balance">Know what today asks of you.</h1>
           <div className="mt-7 flex flex-col gap-7">
             <p className="max-w-[46ch] text-[18px] leading-relaxed text-pretty text-fg-muted">
@@ -126,6 +164,23 @@ export default async function Home() {
           </div>
         </section>
 
+        {/* Everything it holds */}
+        <section id="features" className="mx-auto max-w-[1200px] scroll-mt-24 px-5 py-24 sm:px-8">
+          <h2 className="max-w-[20ch] font-display text-display-lg text-balance">One organizer for the whole of your life.</h2>
+          <p className="mt-5 max-w-[52ch] text-[17px] leading-relaxed text-pretty text-fg-muted">
+            LifePilot replaces the to-do app, the planner, the sticky notes and the folder of papers. It’s free, and it works in any browser,
+            on your phone or your computer.
+          </p>
+          <ul className="mt-12 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {FEATURES.map((f) => (
+              <li key={f.t} className="veil px-6 py-5">
+                <h3 className="text-[16px] font-semibold">{f.t}</h3>
+                <p className="mt-1.5 text-[15px] leading-relaxed text-pretty text-fg-muted">{f.d}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
         {/* Privacy */}
         <section id="privacy" className="mx-auto max-w-[1200px] scroll-mt-24 px-5 py-24 sm:px-8">
           <h2 className="max-w-[18ch] font-display text-display-lg text-balance">The details of your life stay yours.</h2>
@@ -149,8 +204,7 @@ export default async function Home() {
             <div className="max-w-[40ch]">
               <h2 className="font-display text-display text-balance">Take the rest of today off your mind.</h2>
               <p className="mt-4 text-[15px] leading-relaxed text-fg-muted">
-                Coming next: a document vault that reads a lease and offers to remind you before it renews, an assistant that answers from
-                your own information and shows its sources, and the phone app.
+                Coming next: an assistant that answers from your own information and shows its sources, and the phone app.
               </p>
             </div>
             <Link
