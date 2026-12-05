@@ -48,4 +48,14 @@ export async function queuedRecently(userId: string, kind: EmailKind, withinSeco
   return Boolean(row);
 }
 
+/** How many emails of this kind were queued for this user in the last while. */
+export async function queuedCount(userId: string, kind: EmailKind, withinSeconds: number) {
+  const since = new Date(Date.now() - withinSeconds * 1000);
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(emailOutbox)
+    .where(and(eq(emailOutbox.userId, userId), eq(emailOutbox.kind, kind), gt(emailOutbox.createdAt, since)));
+  return row?.n ?? 0;
+}
+
 export const appUrl = () => (process.env.BETTER_AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");

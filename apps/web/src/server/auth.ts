@@ -2,15 +2,43 @@ import "server-only";
 import { passkey } from "@better-auth/passkey";
 import { DEFAULT_PREFERENCES } from "@lifepilot/core/schemas";
 import { isValidTimeZone } from "@lifepilot/core/time";
-import { areas, preferences, schema } from "@lifepilot/db";
+import { areas, preferences, schema, verification } from "@lifepilot/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { emailOTP } from "better-auth/plugins/email-otp";
+import { eq } from "drizzle-orm";
 import { db } from "./db";
-import { enqueueEmail, queuedRecently } from "./email/outbox";
+import { enqueueEmail, queuedCount, queuedRecently } from "./email/outbox";
 import { accountExistsEmail, passwordResetEmail, verifyEmail } from "./email/templates";
 
 const appUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+
+/**
+ * Confirmation emails carry a 6-digit code as well as the link. Each code
+ * allows a few tries and lasts an hour, and only so many codes go out a day,
+ * so guessing one is out of reach: at most 5 × 5 guesses a day against a
+ * million possibilities. Past that, emails carry only the link.
+ */
+const CODE_TRIES = 5;
+const CODES_PER_DAY = 5;
+const codeId = (email: string) => `email-verification-otp-${email.toLowerCase()}`;
+
+/**
+ * The email-code plugin brings more than confirming an address: signing in
+ * and resetting a password by code too. Only confirming is wanted, so the
+ * rest stays off and passwords and passkeys remain the only ways in.
+ */
+const UNUSED_CODE_ROUTES = [
+  "/email-otp/send-verification-otp",
+  "/email-otp/check-verification-otp",
+  "/sign-in/email-otp",
+  "/email-otp/request-password-reset",
+  "/forget-password/email-otp",
+  "/email-otp/reset-password",
+  "/email-otp/request-email-change",
+  "/email-otp/change-email",
+];
 
 const STARTER_AREAS = [
   { name: "Personal", color: "#7B5CFF" },
@@ -52,10 +80,19 @@ export const auth = betterAuth({
     },
   },
   emailVerification: {
-    sendVerificationEmail: async ({ user, url }) => {
+    sendVerificationEmail: async ({ user, url }): Promise<void> => {
       // Links stay valid until they expire, so a second one a moment later adds nothing.
       if (await queuedRecently(user.id, "verify_email", 60)) return;
-      await enqueueEmail({ ...verifyEmail({ name: user.name, url }), to: user.email, kind: "verify_email", userId: user.id });
+      // A new code replaces the last one; earlier links keep working.
+      const code =
+        (await queuedCount(user.id, "verify_email", 60 * 60 * 24)) < CODES_PER_DAY
+          ? await auth.api.createVerificationOTP({ body: { email: user.email, type: "email-verification" } })
+          : null;
+      await enqueueEmail({ ...verifyEmail({ name: user.name, url, code }), to: user.email, kind: "verify_email", userId: user.id });
+    },
+    // Confirmed by the link: the code has nothing left to do, and shouldn't stay usable to sign in with.
+    afterEmailVerification: async (user): Promise<void> => {
+      await db.delete(verification).where(eq(verification.identifier, codeId(user.email)));
     },
     sendOnSignUp: true,
     autoSignInAfterVerification: true,
@@ -80,6 +117,7 @@ export const auth = betterAuth({
       "/reset-password": { window: 60, max: 5 },
     },
   },
+  disabledPaths: UNUSED_CODE_ROUTES,
   advanced: {
     useSecureCookies: process.env.NODE_ENV === "production",
   },
@@ -98,6 +136,16 @@ export const auth = betterAuth({
   },
   plugins: [
     passkey({ rpID: new URL(appUrl).hostname, rpName: "LifePilot", origin: appUrl }),
+    emailOTP({
+      expiresIn: 60 * 60,
+      allowedAttempts: CODE_TRIES,
+      // Stored as a hash, like a password, so a copy of the database doesn't reveal codes.
+      storeOTP: "hashed",
+      // Never called: codes only go out inside the confirmation email above, and the route that would call this is off.
+      sendVerificationOTP: async () => {},
+      // Room for a few typing slips; each code still allows only CODE_TRIES.
+      rateLimit: { window: 60, max: 10 },
+    }),
     nextCookies(),
   ],
 });

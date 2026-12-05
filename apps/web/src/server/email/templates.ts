@@ -17,7 +17,22 @@ const MUTED = "#5B6483";
 const FAINT = "#8A92AD";
 const ACCENT = "#3D6BFF";
 
-function layout({ preheader, heading, body, button, footer }: { preheader: string; heading: string; body: string; button?: { label: string; url: string }; footer: string }) {
+function layout({
+  preheader,
+  heading,
+  body,
+  button,
+  after = "",
+  footer,
+}: {
+  preheader: string;
+  heading: string;
+  body: string;
+  button?: { label: string; url: string };
+  /** Shown under the button, inside the card. */
+  after?: string;
+  footer: string;
+}) {
   const btn = button
     ? `<tr><td style="padding:8px 0 4px">
         <table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="border-radius:12px;background:${ACCENT}">
@@ -39,6 +54,7 @@ function layout({ preheader, heading, body, button, footer }: { preheader: strin
         <tr><td style="font:400 26px/1.2 Georgia,'Times New Roman',serif;color:${INK};padding-bottom:12px">${esc(heading)}</td></tr>
         <tr><td style="font:400 15px/1.6 -apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:${MUTED};padding-bottom:16px">${body}</td></tr>
         ${btn}
+        ${after}
       </table>
     </td></tr>
     <tr><td style="padding:16px 8px 0;font:400 12.5px/1.55 -apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:${FAINT}">${footer}</td></tr>
@@ -74,26 +90,49 @@ LifePilot`,
   };
 }
 
-export function verifyEmail({ name, url }: { name: string; url: string }): RenderedEmail {
+/** "482913" → "482 913": easier to read and to copy by eye. */
+const spaced = (code: string) => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
+
+/**
+ * Confirms a new account's address. It carries a link, and usually a code
+ * too, for when the email is read on a different device from the one that's
+ * signing up. The code is left out once a day's worth have been sent (see
+ * server/auth.ts).
+ */
+export function verifyEmail({ name, url, code }: { name: string; url: string; code?: string | null }): RenderedEmail {
   const first = name.split(" ")[0] || "there";
   return {
-    subject: "Confirm your email for LifePilot",
+    subject: code ? `${spaced(code)} is your LifePilot code` : "Confirm your email for LifePilot",
     text: `Hi ${first},
 
 Confirm this is your email address so LifePilot can send you reminders and, if you ever need it, a password reset link.
 
+Open this link (it works for 24 hours):
 ${url}
-
+${
+  code
+    ? `
+Or enter this code where you signed up (it works for one hour):
+${spaced(code)}
+`
+    : ""
+}
 If you didn't create a LifePilot account, ignore this email and nothing will be sent to you again.
 
 LifePilot`,
     html: layout({
-      preheader: "One click, so reminders and password resets reach you.",
+      preheader: code ? `Your code is ${spaced(code)}, or confirm with one click.` : "One click, so reminders and password resets reach you.",
       heading: "Confirm your email",
       body:
         p(`Hi ${esc(first)}, confirm this is your address so LifePilot can email you reminders and, if you ever need it, a password reset link.`) +
         p(`If you didn’t create a LifePilot account, ignore this email and nothing more will be sent.`),
       button: { label: "Confirm my email", url },
+      after: code
+        ? `<tr><td style="padding:22px 0 0;font:400 14px/1.5 -apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:${MUTED}">
+            Or enter this code where you signed up. It works for one hour.
+            <div style="margin-top:10px;padding:14px 0;border-radius:14px;background:#EEF3FF;text-align:center;font:600 30px/1 ui-monospace,'SF Mono',Menlo,Consolas,monospace;letter-spacing:6px;color:${INK}">${esc(spaced(code))}</div>
+          </td></tr>`
+        : "",
       footer: `If the button doesn’t work, paste this link into your browser:<br><a href="${esc(url)}" style="color:${FAINT};word-break:break-all">${esc(url)}</a>`,
     }),
   };

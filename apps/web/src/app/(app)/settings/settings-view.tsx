@@ -21,6 +21,7 @@ import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
 import { useMounted } from "@/lib/use-mounted";
 import { useAreas, useDeleteArea, useHousehold, usePreferences, useSaveArea, useUpdatePreferences, useWorkerStatus } from "@/lib/queries";
+import { CodeEntry } from "../../(auth)/check-email";
 import { HouseholdSection, ItemsChoice } from "./household";
 import { Row, Section } from "./settings-ui";
 
@@ -366,13 +367,14 @@ function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser
         </p>
       ) : null}
       <div className="divide-y divide-line">
+        <div>
         <Row
           label="Email reminders"
           hint={
             user.emailVerified
               ? `Sent to ${user.email} when a reminder comes due and LifePilot isn’t open.`
               : sent
-                ? `Link sent to ${user.email}. Open it to start getting reminders by email. Not in your inbox? Check Spam, or the Promotions tab in Gmail.`
+                ? `Sent to ${user.email}. Open the link in it, or enter its code below, to start getting reminders by email. Not in your inbox? Check Spam, or the Promotions tab in Gmail.`
                 : `Confirm ${user.email} first, so reminders only go to an address that’s yours.`
           }
         >
@@ -380,10 +382,14 @@ function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser
             <Switch label="Email reminders" checked={prefs.emailReminders} onCheckedChange={(v) => update.mutate({ emailReminders: v })} />
           ) : (
             <Button size="sm" onClick={sendConfirmation} loading={sending}>
-              {sent ? "Send again" : "Send confirmation link"}
+              {sent ? "Send again" : "Send confirmation email"}
             </Button>
           )}
         </Row>
+        {sent && !user.emailVerified ? (
+          <CodeEntry email={user.email} onConfirmed={() => window.location.assign("/settings?email=confirmed#notifications")} className="max-w-sm pb-4" />
+        ) : null}
+        </div>
         <Row label="Browser notifications" hint={permission === "denied" ? "Blocked in your browser's site settings" : undefined}>
           <Switch
             label="Browser notifications"

@@ -1,4 +1,4 @@
-import { emailOutbox, reminders, user } from "@lifepilot/db";
+import { emailOutbox, reminders, user, verification } from "@lifepilot/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { auth } from "@/server/auth";
@@ -95,5 +95,82 @@ describe("account emails", () => {
     const res = await auth.api.requestPasswordReset({ body: { email: "nobody@mail.test", redirectTo: "/reset-password" } });
     expect(res).toMatchObject({ status: true });
     expect(await db.select().from(emailOutbox)).toHaveLength(before.length);
+  });
+});
+
+describe("confirming an email with a code", () => {
+  const KOFI = "kofi@mail.test";
+  const confirmation = async () => {
+    const rows = await db.select().from(emailOutbox).where(and(eq(emailOutbox.userId, U), eq(emailOutbox.kind, "verify_email")));
+    const newest = rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]!;
+    return { ...newest, textBody: newest.textBody ?? "", htmlBody: newest.htmlBody ?? "" };
+  };
+  const codeIn = (text: string) => text.match(/Or enter this code[^\n]*\n(\d{3}) (\d{3})/)?.slice(1).join("") ?? null;
+  const send = () => auth.api.sendVerificationEmail({ body: { email: KOFI } });
+  const verified = async () => (await db.select({ v: user.emailVerified }).from(user).where(eq(user.id, U)))[0]!.v;
+
+  beforeEach(async () => {
+    await db.delete(emailOutbox).where(eq(emailOutbox.userId, U));
+    await db.delete(verification).where(eq(verification.identifier, `email-verification-otp-${KOFI}`));
+  });
+
+  it("sends a code with the link, and the code confirms and signs in once", async () => {
+    await send();
+    const mail = await confirmation();
+    const code = codeIn(mail.textBody);
+    expect(code).toMatch(/^\d{6}$/);
+    expect(mail.subject).toBe(`${code!.slice(0, 3)} ${code!.slice(3)} is your LifePilot code`);
+    expect(mail.textBody).toContain("/api/auth/verify-email?token=");
+    expect(mail.htmlBody).toContain(`${code!.slice(0, 3)} ${code!.slice(3)}`);
+    // Stored as a hash, not the code itself.
+    const [stored] = await db.select().from(verification).where(eq(verification.identifier, `email-verification-otp-${KOFI}`));
+    expect(stored!.value).not.toContain(code!);
+
+    const res = await auth.api.verifyEmailOTP({ body: { email: KOFI, otp: code! } });
+    expect(res.token).toBeTruthy();
+    expect(await verified()).toBe(true);
+    await expect(auth.api.verifyEmailOTP({ body: { email: KOFI, otp: code! } })).rejects.toMatchObject({ body: { code: "INVALID_OTP" } });
+  });
+
+  it("stops accepting a code after five wrong tries", async () => {
+    await send();
+    const code = codeIn((await confirmation()).textBody)!;
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) await expect(auth.api.verifyEmailOTP({ body: { email: KOFI, otp: wrong } })).rejects.toMatchObject({ body: { code: "INVALID_OTP" } });
+    await expect(auth.api.verifyEmailOTP({ body: { email: KOFI, otp: code } })).rejects.toMatchObject({ body: { code: "TOO_MANY_ATTEMPTS" } });
+    expect(await verified()).toBe(false);
+  });
+
+  it("cancels the code once the link is used", async () => {
+    await send();
+    const mail = await confirmation();
+    const code = codeIn(mail.textBody)!;
+    const token = mail.textBody.match(/verify-email\?token=([^&\s]+)/)![1]!;
+    await auth.api.verifyEmail({ query: { token } });
+    expect(await verified()).toBe(true);
+    await expect(auth.api.verifyEmailOTP({ body: { email: KOFI, otp: code } })).rejects.toMatchObject({ body: { code: "INVALID_OTP" } });
+  });
+
+  it("leaves the code out after five a day, so guessing stays out of reach", async () => {
+    await db.insert(emailOutbox).values(
+      Array.from({ length: 5 }, (_, i) => ({ userId: U, toAddress: KOFI, kind: "verify_email", subject: "x", textBody: "x", htmlBody: "x", status: "sent" as const, createdAt: new Date(Date.now() - (i + 2) * 60 * 60_000) })),
+    );
+    await send();
+    const mail = await confirmation();
+    expect(codeIn(mail.textBody)).toBeNull();
+    expect(mail.subject).toBe("Confirm your email for LifePilot");
+    expect(mail.textBody).toContain("/api/auth/verify-email?token=");
+  });
+
+  it("keeps signing in and resetting passwords by code switched off", async () => {
+    const post = (path: string) =>
+      auth.handler(
+        new Request(`http://localhost:3000/api/auth${path}`, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000" }, body: JSON.stringify({ email: KOFI, otp: "123456", type: "sign-in" }) }),
+      );
+    for (const path of ["/sign-in/email-otp", "/email-otp/send-verification-otp", "/forget-password/email-otp", "/email-otp/reset-password", "/email-otp/request-password-reset"]) {
+      expect((await post(path)).status, path).toBe(404);
+    }
+    // Confirming by code is the one that stays on (no code was sent, so this one is refused).
+    expect((await post("/email-otp/verify-email")).status).toBe(400);
   });
 });
