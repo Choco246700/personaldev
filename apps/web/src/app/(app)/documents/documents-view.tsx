@@ -1,7 +1,7 @@
 "use client";
 
 import { daysUntil } from "@lifepilot/core/documents";
-import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABEL, DOCUMENT_TYPES, MAX_DOCUMENT_BYTES, type DocumentCategory } from "@lifepilot/core/schemas";
+import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABEL, DOCUMENT_TYPES, type DocumentCategory } from "@lifepilot/core/schemas";
 import { useQueryClient } from "@tanstack/react-query";
 import { addDays, format, parseISO, startOfDay } from "date-fns";
 import { FileUp, Search, Upload, X } from "lucide-react";
@@ -14,6 +14,7 @@ import { FlightPath, type Waypoint } from "@/components/sky/flight-path";
 import { Button, IconButton } from "@/components/ui/button";
 import { ApiError, uploadFile } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { maxDocumentBytes, maxDocumentLabel } from "@/lib/limits";
 import { keys, useDocuments } from "@/lib/queries";
 import { useMounted } from "@/lib/use-mounted";
 import type { DocumentDTO } from "@/lib/types";
@@ -66,8 +67,8 @@ export function DocumentsView() {
     (files: File[]) => {
       for (const file of files) {
         const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`;
-        if (file.size > MAX_DOCUMENT_BYTES) {
-          setUploads((u) => [...u, { key, name: file.name, progress: 0, error: `Over ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB. Try a smaller scan or photo.` }]);
+        if (file.size > maxDocumentBytes) {
+          setUploads((u) => [...u, { key, name: file.name, progress: 0, error: `Over ${maxDocumentLabel}. Try a smaller scan or photo.` }]);
           continue;
         }
         const form = new FormData();
@@ -253,7 +254,7 @@ export function DocumentsView() {
           <div className="veil flex flex-col items-center gap-3 px-12 py-10 text-center">
             <FileUp className="size-8 text-accent" />
             <p className="font-display text-2xl">Drop to add to your documents</p>
-            <p className="text-sm text-fg-muted">PDFs, photos and scans up to {MAX_DOCUMENT_BYTES / 1024 / 1024} MB each</p>
+            <p className="text-sm text-fg-muted">PDFs, photos and scans up to {maxDocumentLabel} each</p>
           </div>
         </div>
       ) : null}

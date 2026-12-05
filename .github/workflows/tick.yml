@@ -1,0 +1,43 @@
+# The clock for hosting without a background worker (such as Vercel): every
+# 5 minutes it asks LifePilot to fire reminders nobody saw in the app, email
+# them, and send any email still waiting. See apps/web/src/app/api/internal/tick.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   LIFEPILOT_URL   the app's address, like https://example.vercel.app
+#   WORKER_SECRET   the same value as the app's WORKER_SECRET
+# Until both are set, the job does nothing.
+#
+# GitHub may run scheduled jobs a few minutes late, and pauses them after 60
+# days without any activity in the repository.
+name: Reminder tick
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ask LifePilot to fire due reminders and send waiting email
+        env:
+          LIFEPILOT_URL: ${{ secrets.LIFEPILOT_URL }}
+          WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
+        run: |
+          if [ -z "$LIFEPILOT_URL" ] || [ -z "$WORKER_SECRET" ]; then
+            echo "LIFEPILOT_URL or WORKER_SECRET isn't set as a repository secret; nothing to do."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 90 \
+            -X POST "${LIFEPILOT_URL%/}/api/internal/tick" \
+            -H "Authorization: Bearer $WORKER_SECRET" \
+            -H "User-Agent: lifepilot-github-tick"
+          echo

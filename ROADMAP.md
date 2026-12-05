@@ -52,9 +52,14 @@ An Expo app for Android and iPhone sharing the logic in `packages/core`, with ph
 
 ## Running it for real
 
-### Hosting
+### Hosting: what's left
 
-Put the web app, the database and the worker on a server so it's reachable from anywhere: a managed Postgres, the Next.js app, and the worker kept running by a process manager that restarts it. Set up backups (database and `DOCUMENTS_KEY`), HTTPS, and monitoring of the worker's heartbeat.
+The web app runs on Vercel with a Neon database and a Backblaze bucket (see "Hosting on Vercel" in the README). Still to do:
+
+- **Document reading without a computer switched on.** OCR needs the Python worker, which Vercel can't run. Host it somewhere it runs all the time (Railway, Render, Fly.io; about $5 a month), or move text extraction into a service that can.
+- **Uploads over 4 MB on Vercel.** Vercel refuses larger request bodies. Uploading straight to the bucket would lift the limit, but files are encrypted on the server before they're stored, so that needs encryption in the browser or a short-lived upload area that the worker encrypts from.
+- **A dependable clock.** GitHub's scheduled jobs can run a few minutes late and pause after 60 days without activity in the repository. A paid Vercel plan (scheduled jobs every minute) or the always-on worker would make reminder emails punctual.
+- **Backups** of the database (Neon keeps a short history on the free plan) and of `DOCUMENTS_KEY`.
 
 ### Email from your own domain
 

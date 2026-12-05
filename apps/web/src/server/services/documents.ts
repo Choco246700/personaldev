@@ -1,9 +1,9 @@
 import "server-only";
+import { maxDocumentBytes, maxDocumentLabel } from "@/lib/limits";
 import { createHash, randomUUID } from "node:crypto";
 import { daysUntil, reminderTimeFor, reminderTitleFor, sniffDocumentType, titleFromFileName } from "@lifepilot/core/documents";
 import {
   DOCUMENT_CATEGORIES,
-  MAX_DOCUMENT_BYTES,
   documentPatch,
   documentQuery,
   documentReread,
@@ -66,8 +66,8 @@ export async function getDocument(userId: string, id: string) {
  */
 export async function uploadDocument(userId: string, file: File, opts: { category?: string | null; title?: string | null } = {}) {
   if (file.size === 0) throw new HttpError(422, "empty_file", "That file is empty.");
-  if (file.size > MAX_DOCUMENT_BYTES) {
-    throw new HttpError(413, "too_large", `Files can be up to ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB. This one is ${(file.size / 1024 / 1024).toFixed(1)} MB.`);
+  if (file.size > maxDocumentBytes) {
+    throw new HttpError(413, "too_large", `Files can be up to ${maxDocumentLabel}. This one is ${(file.size / 1024 / 1024).toFixed(1)} MB.`);
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const mimeType = sniffDocumentType(bytes, file.name);

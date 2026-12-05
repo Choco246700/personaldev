@@ -2,6 +2,7 @@ import "server-only";
 import { emailOutbox } from "@lifepilot/db";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "../db";
+import { sendSoon } from "./deliver";
 import type { RenderedEmail } from "./templates";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -9,7 +10,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type EmailKind = "password_reset" | "verify_email" | "account_exists" | "reminder" | "household_invite" | "test";
 
 /**
- * Queues an email for the Python worker to send, and wakes it. Inside a
+ * Queues an email, wakes the Python worker if one runs, and has the app send
+ * it once the response is out (see deliver.ts). Inside a
  * transaction the email is only queued if the transaction commits.
  */
 export async function enqueueEmail(
@@ -28,8 +30,9 @@ export async function enqueueEmail(
       notBefore: email.notBefore ?? new Date(),
     })
     .returning({ id: emailOutbox.id });
-  // NOTIFY inside a transaction is delivered on commit.
+  // NOTIFY inside a transaction is delivered on commit. A running worker hears it; the app also sends it itself once the response is out.
   await tx.execute(sql`select pg_notify('email_jobs', ${row!.id})`);
+  sendSoon();
   return row!.id;
 }
 

@@ -35,7 +35,7 @@ pnpm mailbox                                      # optional second terminal: ca
 
 ### Email
 
-The Python worker sends email over SMTP, so there's no email service to sign up for. In development, `pnpm mailbox` runs a local SMTP server that keeps every email in `.data/mail` (as `.eml` and `.html`) and prints the links in it; nothing reaches a real inbox.
+Email goes out over SMTP, so there's no email service to sign up for. The web app sends each email itself right after queuing it, and the Python worker sends queued email too where it runs; both claim emails from the same outbox, so each goes out once. Anything that fails is retried by the worker or the next tick (after 1 min, 5 min, 30 min, 2 h and 6 h). In development, `pnpm mailbox` runs a local SMTP server that keeps every email in `.data/mail` (as `.eml` and `.html`) and prints the links in it; nothing reaches a real inbox.
 
 To send real email for free, use an existing email account. With Gmail: turn on 2-step verification, create an app password at https://myaccount.google.com/apppasswords, then set:
 
@@ -59,6 +59,19 @@ Documents are stored on the server's disk (`STORAGE_DIR`) by default. To share t
 `DOCUMENTS_KEY` encrypts every stored file. Back it up somewhere safe: if it's lost, the stored files can't be opened.
 
 If you change `packages/db/src/schema.ts`, run `pnpm db:generate` to write a new migration, then run `pnpm db:migrate`.
+
+## Hosting on Vercel
+
+The web app runs on Vercel; the rest lives with free services:
+
+- **Database:** Neon Postgres, added to the Vercel project from its Storage tab. It sets `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (direct, used for migrations and the worker).
+- **Documents:** a Backblaze B2 bucket through the `S3_` settings, with `STORAGE_DRIVER=s3`. Vercel's disk doesn't keep files.
+- **Email:** sent by the app itself (see Email above), with the same `SMTP_` settings as locally.
+- **Reminders while the app is closed:** `.github/workflows/tick.yml` calls `/api/internal/tick` every 5 minutes. Set the repository secrets `LIFEPILOT_URL` (the app's address) and `WORKER_SECRET` (the same value as on Vercel). Vercel's own scheduled jobs only run once a day on the free plan.
+- **Reading documents (OCR)** needs the Python worker, which Vercel can't run. Put the hosted settings in `apps/web/.env.hosted.local` (git ignores it) and run `pnpm worker:hosted` on any computer when you want uploads read; it connects to the hosted database and bucket. Use the direct (`DATABASE_URL_UNPOOLED`) address as its `DATABASE_URL`.
+- **Uploads** are limited to 4 MB there (`NEXT_PUBLIC_MAX_DOCUMENT_MB=4`), because Vercel refuses larger request bodies.
+
+Set on Vercel: `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` (the app's address), `DOCUMENTS_KEY`, `WORKER_SECRET`, `DATABASE_POOL_MAX=5`, the `SMTP_` and `S3_` settings, `STORAGE_DRIVER=s3` and `NEXT_PUBLIC_MAX_DOCUMENT_MB=4`. To create or update the hosted database's tables, run `pnpm db:migrate:hosted` (it reads `apps/web/.env.hosted.local`).
 
 ## Tests
 

@@ -19,7 +19,10 @@ export function createDb(url = process.env.DATABASE_URL ?? "postgres://localhost
     postgres(url, {
       max: Number(process.env.DATABASE_POOL_MAX ?? 10),
       idle_timeout: 20,
-      prepare: true,
+      // Through a connection pooler (such as Neon's "-pooler" address, used on serverless
+      // hosting), each query may land on a different server connection, so statements
+      // can't be prepared once and reused.
+      prepare: !/-pooler\./.test(url) && process.env.DATABASE_PREPARE !== "false",
     });
   if (process.env.NODE_ENV !== "production") globalForDb.__lifepilotSql = sql;
   return drizzle(sql, { schema, casing: "snake_case" });

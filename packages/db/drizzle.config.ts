@@ -5,7 +5,8 @@ export default defineConfig({
   out: "./migrations",
   dialect: "postgresql",
   dbCredentials: {
-    url: process.env.DATABASE_URL ?? "postgres://localhost:5432/lifepilot",
+    // Migrations need a direct connection, not a pooled one (Neon provides both).
+    url: process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL ?? "postgres://localhost:5432/lifepilot",
   },
   casing: "snake_case",
   strict: true,

@@ -12,6 +12,8 @@
     "db:migrate": "pnpm --filter @lifepilot/db migrate",
     "db:studio": "pnpm --filter @lifepilot/db studio",
     "worker": "cd workers/background && uv run --env-file ../../apps/web/.env.local lifepilot-worker",
+    "worker:hosted": "cd workers/background && uv run --env-file ../../apps/web/.env.hosted.local lifepilot-worker",
+    "db:migrate:hosted": "cd packages/db && node --env-file=../../apps/web/.env.hosted.local node_modules/drizzle-kit/bin.cjs migrate",
     "test:worker": "cd workers/background && uv run pytest -q",
     "mailbox": "cd workers/background && uv run --env-file ../../apps/web/.env.local lifepilot-mailbox",
     "storage:copy": "cd workers/background && uv run --env-file ../../apps/web/.env.local lifepilot-storage-copy"

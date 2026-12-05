@@ -278,7 +278,10 @@ export function useSaveArea() {
 
 // ── Background worker ────────────────────────────────────────────────────
 export interface WorkerStatusDTO {
+  /** Email can go out (the app sends it itself, or the worker runs). */
   running: boolean;
+  /** The Python worker itself is running (document reading needs it). */
+  worker: boolean;
   lastSeen: string | null;
   mail: boolean;
   reminders: boolean;
