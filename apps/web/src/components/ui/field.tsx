@@ -23,10 +23,11 @@ export const Select = forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<H
 ) {
   return (
     <div className="relative">
-      <select ref={ref} className={cn(control, "h-11 appearance-none pr-9", className)} {...rest}>
+      <select ref={ref} className={cn(control, "h-11 appearance-none pr-10", className)} {...rest}>
         {children}
       </select>
-      <svg className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-fg-faint" viewBox="0 0 16 16" aria-hidden>
+      {/* Inset to line up with the calendar and clock icons of date and time fields beside it. */}
+      <svg className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-fg-faint" viewBox="0 0 16 16" aria-hidden>
         <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" />
       </svg>
     </div>

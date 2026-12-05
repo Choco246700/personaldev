@@ -180,15 +180,17 @@ export function EventDialog() {
               </Field>
             </div>
 
-            <Field label="Location">{(p) => <Input {...p} value={form.location} onChange={(e) => set("location", e.target.value)} placeholder="Where" />}</Field>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Location">{(p) => <Input {...p} value={form.location} onChange={(e) => set("location", e.target.value)} placeholder="Where" />}</Field>
+              <Field label="Area" hint={addedBy ? `${addedBy} added this, so it stays in a shared area` : undefined}>
+                {(p) => (
+                  <Select {...p} value={form.areaId} onChange={(e) => set("areaId", e.target.value)}>
+                    <AreaOptions areas={areas} sharedOnly={Boolean(addedBy)} />
+                  </Select>
+                )}
+              </Field>
+            </div>
             <Field label="People" hint="Separate names with commas">{(p) => <Input {...p} value={form.participants} onChange={(e) => set("participants", e.target.value)} />}</Field>
-            <Field label="Area" hint={addedBy ? `${addedBy} added this, so it stays in a shared area` : undefined}>
-              {(p) => (
-                <Select {...p} value={form.areaId} onChange={(e) => set("areaId", e.target.value)}>
-                  <AreaOptions areas={areas} sharedOnly={Boolean(addedBy)} />
-                </Select>
-              )}
-            </Field>
             <Field label="Prepare">{(p) => <Textarea {...p} className="min-h-16" value={form.prepNotes} onChange={(e) => set("prepNotes", e.target.value)} placeholder="What to bring or read beforehand" />}</Field>
             <Field label="Description">{(p) => <Textarea {...p} className="min-h-16" value={form.description} onChange={(e) => set("description", e.target.value)} />}</Field>
 

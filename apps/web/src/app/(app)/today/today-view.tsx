@@ -2,7 +2,8 @@
 
 import { scoreTask } from "@lifepilot/core/planner";
 import { addDays, format, isSameDay, startOfDay } from "date-fns";
-import { ArrowUpRight, Bell, CalendarDays, FileClock, Inbox, Play, Plus, Receipt, Repeat2, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, Bell, CalendarDays, FileClock, Inbox, Play, Plus, Receipt, Repeat2, Sparkles, TriangleAlert, X } from "lucide-react";
+import { toast } from "sonner";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { HabitCheck, streakLabel, todayString } from "@/components/goals/habits";
@@ -17,7 +18,7 @@ import { TaskCheck } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { dueLabel, greeting, timeLabel } from "@/lib/dates";
 import { useMounted } from "@/lib/use-mounted";
-import { useAreas, useBills, useEvents, useExpiringDocuments, useHabits, usePreferences, useReminders, useTasks, useUpdateTask } from "@/lib/queries";
+import { useAreas, useBills, useEvents, useExpiringDocuments, useHabits, usePreferences, useReminders, useSaveHabit, useTasks, useUpdateTask } from "@/lib/queries";
 import type { HabitDTO, OccurrenceDTO, TaskDTO } from "@/lib/types";
 import { daysBetween, isDueOn } from "@lifepilot/core/habits";
 import { dueLabel as billDue } from "@/components/money/bills-budgets";
@@ -248,7 +249,7 @@ function TodayLive({ firstName }: { firstName: string }) {
         </section>
 
         <div className="flex flex-col gap-3 lg:col-span-5">
-          <TodayHabits />
+          <DailyChecklist />
 
           {/* Coming up */}
           <section className="veil p-3 sm:p-4" aria-labelledby="coming-up">
@@ -477,50 +478,111 @@ function buildComingUp(events: OccurrenceDTO[], tasks: TaskDTO[], now: Date): Co
 }
 
 
-/** Today's habits, ticked off in place. Hidden until there's a habit due. */
-function TodayHabits() {
-  const { data: habits } = useHabits();
+/**
+ * The daily checklist: things the person does every day (or on set days),
+ * added right here and ticked off as they go. They come back unticked each
+ * morning. Each item is a habit, so streaks and history come with it, and
+ * the full set is managed under Goals.
+ */
+function DailyChecklist() {
+  const { data: habits, isLoading } = useHabits();
+  const save = useSaveHabit();
+  const [draft, setDraft] = useState("");
   const today = todayString();
   const due = (habits ?? []).filter(
     (h: HabitDTO) =>
       h.recent.includes(today) ||
       (isDueOn(h.schedule, today) && (h.schedule.kind !== "weekly" || (h.stats.week?.done ?? 0) < h.schedule.times)),
   );
-  if (!due.length) return null;
   const done = due.filter((h) => h.recent.includes(today)).length;
+
+  function add(e: React.FormEvent) {
+    e.preventDefault();
+    const title = draft.trim();
+    // Stays typeable while saving (so focus isn't lost between items), but one add at a time.
+    if (!title || (save.isPending && !save.variables?.id)) return;
+    save.mutate({ body: { title, schedule: { kind: "daily" } } }, { onSuccess: () => setDraft("") });
+  }
+
+  function remove(h: HabitDTO) {
+    save.mutate(
+      { id: h.id, body: { archived: true } },
+      {
+        onSuccess: () =>
+          toast(`Took “${h.title}” off the checklist`, {
+            description: "Its history is kept under Goals.",
+            action: { label: "Undo", onClick: () => save.mutate({ id: h.id, body: { archived: false } }) },
+          }),
+      },
+    );
+  }
+
   return (
-    <section className="veil p-3 sm:p-4" aria-labelledby="today-habits">
+    <section className="veil p-3 sm:p-4" aria-labelledby="today-checklist">
       <div className="flex items-center justify-between px-3 pt-1 pb-2">
-        <h2 id="today-habits" className="text-[15px] font-semibold">
-          Habits
-          <span className="ml-2 text-[13px] font-normal text-fg-faint tabular">
-            {done === due.length ? "all done" : `${done} of ${due.length}`}
-          </span>
+        <h2 id="today-checklist" className="text-[15px] font-semibold">
+          Daily checklist
+          {due.length ? (
+            <span className="ml-2 text-[13px] font-normal text-fg-faint tabular">{done === due.length ? "all done" : `${done} of ${due.length}`}</span>
+          ) : null}
         </h2>
         <Link href="/goals" className="inline-flex items-center gap-0.5 text-[13px] text-fg-muted hover:text-fg">
-          Goals
+          All habits
           <ArrowUpRight className="size-3.5" />
         </Link>
       </div>
-      <ul className="flex flex-col">
-        {due.map((h) => {
-          const isDone = h.recent.includes(today);
-          const streak = streakLabel(h);
-          return (
-            <li key={h.id} className="flex items-center gap-3 rounded-[12px] px-3 py-2">
-              <HabitCheck habit={h} today={today} size={26} />
-              <span className={cn("min-w-0 flex-1 truncate text-[14.5px] transition-colors", isDone && "text-fg-faint")}>{h.title}</span>
-              {h.schedule.kind === "weekly" ? (
-                <span className="text-xs text-fg-faint tabular">
-                  {Math.min(h.stats.week?.done ?? 0, h.schedule.times)}/{h.schedule.times} this week
-                </span>
-              ) : streak ? (
-                <span className="text-xs text-fg-faint tabular">{streak}</span>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
+      {isLoading ? (
+        <div className="mx-3 my-2 h-10 animate-pulse rounded-[12px] bg-well" />
+      ) : due.length ? (
+        <ul className="flex flex-col">
+          {due.map((h) => {
+            const isDone = h.recent.includes(today);
+            const streak = streakLabel(h);
+            return (
+              <li key={h.id} className="group flex items-center gap-3 rounded-[12px] px-3 py-2 hover:bg-well">
+                <HabitCheck habit={h} today={today} size={26} />
+                <span className={cn("min-w-0 flex-1 truncate text-[14.5px] transition-colors", isDone && "text-fg-faint line-through decoration-fg-faint/60")}>{h.title}</span>
+                {h.schedule.kind === "weekly" ? (
+                  <span className="text-xs text-fg-faint tabular">
+                    {Math.min(h.stats.week?.done ?? 0, h.schedule.times)}/{h.schedule.times} this week
+                  </span>
+                ) : streak ? (
+                  <span className="text-xs text-fg-faint tabular">{streak}</span>
+                ) : null}
+                <button
+                  type="button"
+                  aria-label={`Take ${h.title} off the checklist`}
+                  title="Take off the checklist"
+                  onClick={() => remove(h)}
+                  className="-mr-1 grid size-7 shrink-0 place-items-center rounded-lg text-fg-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="px-3 pb-2 text-[13.5px] text-pretty text-fg-muted">
+          Things you do every day, like making your bed, praying or reading 20 pages. Tick them off as you go; they come back unticked each morning.
+        </p>
+      )}
+      <form onSubmit={add} className="mt-1 flex items-center gap-3 rounded-[12px] px-3 py-1.5 focus-within:bg-well">
+        <Plus className="size-[18px] shrink-0 text-fg-faint" aria-hidden />
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Add to the checklist"
+          aria-label="Add something to do every day"
+          maxLength={120}
+          className="h-8 min-w-0 flex-1 bg-transparent text-[14.5px] text-fg outline-none placeholder:text-fg-faint"
+        />
+        {draft.trim() ? (
+          <Button type="submit" size="sm" variant="ghost" loading={save.isPending && !save.variables?.id}>
+            Add
+          </Button>
+        ) : null}
+      </form>
     </section>
   );
 }

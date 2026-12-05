@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, Segmented } from "@/components/ui/misc";
 import { useMounted } from "@/lib/use-mounted";
 import { useGoals, useHabits } from "@/lib/queries";
+import Link from "next/link";
 import type { HabitDTO } from "@/lib/types";
 
 type GoalFilter = "active" | "done" | "dropped";
@@ -51,6 +52,15 @@ function HabitsPanel() {
           {!archived && dueToday.length ? (
             <p className="mt-2 text-[14px] text-fg-muted" aria-live="polite">
               {doneToday === dueToday.length ? "All done for today." : `${doneToday} of ${dueToday.length} done today`}
+            </p>
+          ) : null}
+          {!archived ? (
+            <p className="mt-1 text-[13px] text-fg-faint">
+              The ones due each day make up your{" "}
+              <Link href="/today" className="text-accent hover:underline">
+                daily checklist on Today
+              </Link>
+              .
             </p>
           ) : null}
         </div>
