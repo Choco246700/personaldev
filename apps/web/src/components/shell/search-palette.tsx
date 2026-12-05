@@ -87,7 +87,7 @@ export function SearchPalette() {
           <D.Title className="sr-only">Search</D.Title>
           <Command shouldFilter={false} loop className="flex max-h-[min(560px,70vh)] flex-col">
             <div className="flex items-center gap-3 border-b border-line px-5">
-              <Search className="size-[18px] shrink-0 text-fg-faint" />
+              <Search className="size-4.5 shrink-0 text-fg-faint" />
               <Command.Input
                 value={q}
                 onValueChange={setQ}
@@ -96,7 +96,7 @@ export function SearchPalette() {
               />
               {isFetching ? <span className="size-1.5 animate-pulse rounded-full bg-accent" aria-label="Searching" /> : <Kbd>esc</Kbd>}
             </div>
-            <Command.List className="scrollbar-quiet overflow-y-auto p-2 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-fg-faint">
+            <Command.List className="scrollbar-quiet overflow-y-auto p-2 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-3 **:[[cmdk-group-heading]]:pb-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:text-fg-faint">
               {q.trim().length >= 2 && results && results.length === 0 && !isFetching ? (
                 <Command.Empty className="px-3 py-8 text-center text-sm text-fg-muted">
                   Nothing matches “{q.trim()}”. Try fewer words, or capture it as something new.

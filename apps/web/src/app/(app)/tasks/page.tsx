@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Tasks" };
 
 export default function TasksPage() {
   return (
-    <Suspense fallback={<div className="veil mx-auto h-[70vh] max-w-[980px]" />}>
+    <Suspense fallback={<div className="veil mx-auto h-[70vh] max-w-245" />}>
       <TasksView />
     </Suspense>
   );

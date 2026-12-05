@@ -24,7 +24,7 @@ export function GoalsView() {
   const openGoal = (id: string | null) => router.replace((id ? `${pathname}?goal=${id}` : pathname) as "/goals", { scroll: false });
 
   return (
-    <div className="mx-auto grid max-w-[1180px] grid-cols-1 gap-3 lg:grid-cols-12">
+    <div className="mx-auto grid max-w-295 grid-cols-1 gap-3 lg:grid-cols-12">
       {/* Days depend on this device's clock, so wait until it's known. */}
       {mounted ? <HabitsPanel /> : <div className="veil h-72 lg:col-span-12" />}
       {mounted ? <GoalsPanel onOpen={openGoal} /> : <div className="veil h-72 lg:col-span-12" />}

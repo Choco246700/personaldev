@@ -303,7 +303,7 @@ function Preview({ doc }: { doc: DocumentDetailDTO }) {
   if (doc.mimeType === "application/pdf") {
     return (
       <div className="mt-4 overflow-hidden rounded-[12px] bg-white ring-1 ring-line">
-        <iframe src={`${src}#toolbar=0&navpanes=0&view=FitH`} title={`Preview of ${doc.title}`} className="block h-[380px] w-full" />
+        <iframe src={`${src}#toolbar=0&navpanes=0&view=FitH`} title={`Preview of ${doc.title}`} className="block h-95 w-full" />
       </div>
     );
   }
@@ -311,7 +311,7 @@ function Preview({ doc }: { doc: DocumentDetailDTO }) {
     return (
       <a href={src} target="_blank" rel="noopener" className="mt-4 block overflow-hidden rounded-[12px] bg-well ring-1 ring-line">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={`Preview of ${doc.title}`} className="mx-auto max-h-[380px] w-auto object-contain" />
+        <img src={src} alt={`Preview of ${doc.title}`} className="mx-auto max-h-95 w-auto object-contain" />
       </a>
     );
   }

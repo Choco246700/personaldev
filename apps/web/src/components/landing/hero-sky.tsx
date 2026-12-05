@@ -33,7 +33,7 @@ const at = (base: Date, h: number, m = 0) => {
  */
 export function HeroSky() {
   const mounted = useMounted();
-  if (!mounted) return <div className="h-[230px]" aria-hidden />;
+  if (!mounted) return <div className="h-57.5" aria-hidden />;
   return <HeroSkyLive />;
 }
 
@@ -120,7 +120,7 @@ function HeroSkyLive() {
           )}
         </p>
       </div>
-      <div className="relative rounded-[22px] outline-offset-4 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[var(--accent)]">
+      <div className="relative rounded-[22px] outline-offset-4 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-(--accent)">
         <FlightPath dayStart={at(base, START)} dayEnd={at(base, END)} now={now} waypoints={waypoints} animate={false} />
         <input
           type="range"

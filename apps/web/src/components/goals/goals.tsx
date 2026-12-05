@@ -111,10 +111,10 @@ export function GoalTimeline({ goals, onOpen }: { goals: GoalDTO[]; onOpen: (id:
 /** The line for today. In the header it starts under the month labels and carries a tag. */
 function NowMark({ left, label, top }: { left: string; label?: "left" | "right"; top?: boolean }) {
   return (
-    <span className={cn("pointer-events-none absolute bottom-0 w-0", top ? "top-[22px]" : "top-0")} style={{ left }}>
-      <span className="absolute inset-y-0 -left-px w-[2px] bg-sun-deep/70" />
+    <span className={cn("pointer-events-none absolute bottom-0 w-0", top ? "top-5.5" : "top-0")} style={{ left }}>
+      <span className="absolute inset-y-0 -left-px w-0.5 bg-sun-deep/70" />
       {label ? (
-        <span className={cn("absolute top-0 rounded-full bg-sun px-1.5 text-[11px] leading-[18px] font-medium text-ink", label === "right" ? "left-1.5" : "right-1.5")}>Today</span>
+        <span className={cn("absolute top-0 rounded-full bg-sun px-1.5 text-[11px] leading-4.5 font-medium text-ink", label === "right" ? "left-1.5" : "right-1.5")}>Today</span>
       ) : null}
     </span>
   );
@@ -146,7 +146,7 @@ function TimelineRow({ goal: g, x, today, onOpen }: { goal: GoalDTO; x: (d: stri
       >
         <NowMark left={x(today)} />
         {/* The way from start to target. */}
-        <span className="absolute top-1/2 h-[6px] -translate-y-1/2 rounded-full bg-well shadow-[inset_0_0_0_1px_var(--line)]" style={{ left, right: `calc(100% - ${right})` }}>
+        <span className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-well shadow-[inset_0_0_0_1px_var(--line)]" style={{ left, right: `calc(100% - ${right})` }}>
           <span className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-500" style={{ width: `${p * 100}%`, background: fill }} />
           {/* Where it stands. */}
           {g.progress !== null ? (
@@ -216,7 +216,7 @@ function GoalForm({ goal, onDone }: { goal: GoalDTO | null; onDone: (id?: string
         {(p) => <Input {...p} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Save for a new laptop" autoFocus required maxLength={160} />}
       </Field>
       <Field label="Why it matters" hint="Optional. Worth reading on the days it's hard.">
-        {(p) => <Textarea {...p} value={why} onChange={(e) => setWhy(e.target.value)} className="!min-h-20" />}
+        {(p) => <Textarea {...p} value={why} onChange={(e) => setWhy(e.target.value)} className="min-h-20!" />}
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Target date">
@@ -416,7 +416,7 @@ function ProgressBlock({ goal: g }: { goal: GoalDetailDTO }) {
         .filter(Boolean)
         .join(" and ");
   return (
-    <div className="mt-6 rounded-[16px] bg-well/70 px-4 py-4">
+    <div className="mt-6 rounded-2xl bg-well/70 px-4 py-4">
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-display text-[2.6rem] leading-none tracking-[-0.03em] tabular">{pct(g.progress) ?? "0%"}</span>
         <span className="text-right text-[13px] text-fg-muted">
@@ -445,8 +445,8 @@ function MeasureBlock({ goal: g, part }: { goal: GoalDetailDTO; part: ReturnType
   return (
     <Section title={`Where you are (${m.unit})`}>
       <form onSubmit={submit} className="flex gap-2 px-2">
-        <Input aria-label={`Current value in ${m.unit}`} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={num(g.measureCurrent ?? m.start)} className="!h-10 !w-28" />
-        <Input aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" maxLength={280} className="!h-10 flex-1" />
+        <Input aria-label={`Current value in ${m.unit}`} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={num(g.measureCurrent ?? m.start)} className="h-10! w-28!" />
+        <Input aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" maxLength={280} className="h-10! flex-1" />
         <Button type="submit" variant="primary" loading={part.isPending}>
           Log
         </Button>

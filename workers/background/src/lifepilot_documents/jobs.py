@@ -18,7 +18,13 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .findings import find_dates, guess_category
-from .reader import OcrConfig, UnreadableDocument, choose_languages, installed_languages, read_document
+from .reader import (
+    OcrConfig,
+    UnreadableDocument,
+    choose_languages,
+    installed_languages,
+    read_document,
+)
 from .sealed import Storage
 
 log = logging.getLogger("lifepilot.documents")
@@ -142,7 +148,7 @@ class DocumentWorker:
                      len(findings), time.monotonic() - started)
         except UnreadableDocument as e:
             self.fail(conn, doc_id, str(e), final=True)
-        except Exception as e:  # noqa: BLE001 - anything else may be temporary
+        except Exception:  # anything else may be temporary
             log.exception("couldn't read %s (attempt %d)", doc_id, job["attempts"])
             final = job["attempts"] >= MAX_ATTEMPTS
             self.fail(conn, doc_id, "LifePilot couldn't read this document. Try again in a while.", final=final)

@@ -1,5 +1,6 @@
 "use client";
 
+import { GettingStarted } from "@/components/onboarding/getting-started";
 import { scoreTask } from "@lifepilot/core/planner";
 import { addDays, format, isSameDay, startOfDay } from "date-fns";
 import { ArrowUpRight, Bell, CalendarDays, FileClock, Inbox, Play, Plus, Receipt, Repeat2, Sparkles, TriangleAlert, X } from "lucide-react";
@@ -47,8 +48,8 @@ export function TodayView({ firstName }: { firstName: string }) {
 
 function TodaySkeleton() {
   return (
-    <div className="mx-auto flex max-w-[1180px] flex-col gap-3" aria-busy>
-      <div className="veil h-[440px]" />
+    <div className="mx-auto flex max-w-295 flex-col gap-3" aria-busy>
+      <div className="veil h-110" />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="veil h-72 lg:col-span-7" />
         <div className="veil h-72 lg:col-span-5" />
@@ -151,11 +152,11 @@ function TodayLive({ firstName }: { firstName: string }) {
   })();
 
   return (
-    <div className="mx-auto flex max-w-[1180px] flex-col gap-3">
+    <div className="mx-auto flex max-w-295 flex-col gap-3">
       {/* Hero: greeting + flight path */}
       <section className="veil relative overflow-hidden px-5 pt-6 pb-3 sm:px-8 sm:pt-8" aria-labelledby="today-greeting">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-          <div className="max-w-[640px]">
+          <div className="max-w-160">
             <p className="text-[14px] text-fg-muted">
               {format(now, "EEEE d MMMM")}
               <span className="text-fg-faint">, {sky.phaseLabel.toLowerCase()}</span>
@@ -203,6 +204,8 @@ function TodayLive({ firstName }: { firstName: string }) {
           />
         </div>
       </section>
+
+      <GettingStarted />
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         {/* What matters most + today's list */}
@@ -273,7 +276,7 @@ function TodayLive({ firstName }: { firstName: string }) {
                       className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left transition-colors hover:bg-well"
                     >
                       <span className="w-14 shrink-0 text-[13px] text-fg-muted tabular">{c.time}</span>
-                      <span className={cn("h-7 w-[3px] shrink-0 rounded-full", c.kind === "deadline" ? "bg-sun" : c.kind === "focus" ? "bg-aurora/60" : "bg-flight")} />
+                      <span className={cn("h-7 w-0.75 shrink-0 rounded-full", c.kind === "deadline" ? "bg-sun" : c.kind === "focus" ? "bg-aurora/60" : "bg-flight")} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[14.5px]">{c.title}</span>
                         {c.sub ? <span className="block truncate text-xs text-fg-faint">{c.sub}</span> : null}
@@ -392,13 +395,13 @@ function FocusCard({ task, areaColor, now, onOpen, onStart, onDone }: { task: Ta
           <span className="font-display text-[clamp(1.6rem,1.2rem+1.2vw,2.15rem)] leading-[1.1] tracking-[-0.02em] text-balance">{task.title}</span>
         </button>
       </div>
-      <p className="relative mt-3 ml-[42px] text-sm text-fg-muted">
+      <p className="relative mt-3 ml-10.5 text-sm text-fg-muted">
         {task.dueAt && task.dueHasTime && new Date(task.dueAt) < now && isSameDay(new Date(task.dueAt), now)
           ? `Was due at ${timeLabel(new Date(task.dueAt))}${task.priority === 3 ? ", high priority" : ""}`
           : `${reason}${task.dueAt && task.dueHasTime ? `, by ${timeLabel(new Date(task.dueAt))}` : ""}`}
         {task.estimateMinutes ? `. Takes about ${task.estimateMinutes < 60 ? `${task.estimateMinutes} min` : `${Math.round((task.estimateMinutes / 60) * 10) / 10} h`}` : ""}
       </p>
-      <div className="relative mt-5 ml-[42px] flex gap-2">
+      <div className="relative mt-5 ml-10.5 flex gap-2">
         {!started ? (
           <Button size="sm" variant="primary" onClick={onStart}>
             <Play className="size-3.5" fill="currentColor" />
@@ -568,10 +571,11 @@ function DailyChecklist() {
         </p>
       )}
       <form onSubmit={add} className="mt-1 flex items-center gap-3 rounded-[12px] px-3 py-1.5 focus-within:bg-well">
-        <Plus className="size-[18px] shrink-0 text-fg-faint" aria-hidden />
+        <Plus className="size-4.5 shrink-0 text-fg-faint" aria-hidden />
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          id="checklist-add"
           placeholder="Add to the checklist"
           aria-label="Add something to do every day"
           maxLength={120}

@@ -34,14 +34,14 @@ export function PlanDemo() {
       <div className="relative h-20" role="img" aria-label="A sample day with meetings in grey, planned focus blocks in violet, and open time left blank">
         <div className="absolute inset-x-0 top-8 h-9 rounded-[10px] bg-well" />
         {EVENTS.map((e) => (
-          <div key={e.title} className="absolute top-8 h-9 rounded-[8px] bg-fg/22 px-1.5 py-1" style={{ left: `${pct(e.start)}%`, width: `${pct(e.end) - pct(e.start)}%` }}>
+          <div key={e.title} className="absolute top-8 h-9 rounded-lg bg-fg/22 px-1.5 py-1" style={{ left: `${pct(e.start)}%`, width: `${pct(e.end) - pct(e.start)}%` }}>
             <span className="block truncate text-[10.5px] leading-tight text-fg-muted max-sm:hidden">{e.title}</span>
           </div>
         ))}
         {plan.blocks.map((b, i) => (
           <div
             key={i}
-            className="absolute top-8 h-9 rounded-[8px] border border-aurora/50 bg-aurora/25 px-1.5 py-1"
+            className="absolute top-8 h-9 rounded-lg border border-aurora/50 bg-aurora/25 px-1.5 py-1"
             style={{ left: `${pct(b.start)}%`, width: `${pct(b.end) - pct(b.start)}%` }}
           >
             <span className="block truncate text-[10.5px] leading-tight font-medium max-sm:hidden">{b.title}</span>
@@ -56,7 +56,7 @@ export function PlanDemo() {
       <ul className="mt-5 flex flex-col divide-y divide-line">
         {plan.blocks.map((b, i) => (
           <li key={i} className="flex items-baseline gap-4 py-2.5 text-[14px]">
-            <span className="w-[92px] shrink-0 text-fg-muted tabular">{format(b.start, "H:mm")}–{format(b.end, "H:mm")}</span>
+            <span className="w-23 shrink-0 text-fg-muted tabular">{format(b.start, "H:mm")}–{format(b.end, "H:mm")}</span>
             <span className="min-w-0 flex-1">
               <span className="font-medium">{b.title}</span>
               {b.parts > 1 ? <span className="text-fg-faint"> part {b.part} of {b.parts}</span> : null}
@@ -66,7 +66,7 @@ export function PlanDemo() {
         ))}
         {plan.unplanned.map((u) => (
           <li key={u.taskId} className="flex items-baseline gap-4 py-2.5 text-[14px] text-fg-muted">
-            <span className="w-[92px] shrink-0 text-fg-faint">Not today</span>
+            <span className="w-23 shrink-0 text-fg-faint">Not today</span>
             <span className="min-w-0 flex-1">
               {u.title}
               <span className="block text-[13px] text-fg-faint">{u.reason}</span>

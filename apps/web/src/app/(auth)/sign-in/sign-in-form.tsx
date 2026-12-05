@@ -83,7 +83,7 @@ export function SignInForm() {
         <span className="hairline flex-1" />
       </div>
       <Button variant="secondary" size="lg" className="w-full" onClick={passkey} loading={pending === "passkey"}>
-        <Fingerprint className="size-[18px]" />
+        <Fingerprint className="size-4.5" />
         Sign in with a passkey
       </Button>
 

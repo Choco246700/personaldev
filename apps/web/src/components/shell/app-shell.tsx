@@ -20,6 +20,8 @@ import { cn } from "@/lib/cn";
 import { toast } from "sonner";
 import { useAreas, useHousehold, usePreferences, useReminders, useUpdatePreferences, useWorkerStatus } from "@/lib/queries";
 import { ReminderPoller } from "./reminder-poller";
+import { Tour } from "@/components/tour/tour";
+import { HelpDialog } from "./help-dialog";
 import { SearchPalette } from "./search-palette";
 import { UIProvider, useUI } from "./ui-context";
 
@@ -50,8 +52,16 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
 }
 
 function ShellInner({ user, children }: { user: ShellUser; children: React.ReactNode }) {
-  const { openCapture, setSearchOpen } = useUI();
+  const { openCapture, setSearchOpen, setTourOpen, setHelpOpen } = useUI();
   const { data: prefs } = usePreferences();
+
+  // A new account gets the welcome tour once, after the page has settled.
+  const firstVisit = prefs !== undefined && !prefs.tourSeen;
+  useEffect(() => {
+    if (!firstVisit) return;
+    const t = setTimeout(() => setTourOpen(true), 700);
+    return () => clearTimeout(t);
+  }, [firstVisit, setTourOpen]);
   const { setMode, setPlace } = useSky();
   const savePrefs = useUpdatePreferences();
 
@@ -105,11 +115,14 @@ function ShellInner({ user, children }: { user: ShellUser; children: React.React
       } else if (!typing && e.key === "/") {
         e.preventDefault();
         setSearchOpen(true);
+      } else if (!typing && e.key === "?") {
+        e.preventDefault();
+        setHelpOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openCapture, setSearchOpen]);
+  }, [openCapture, setSearchOpen, setHelpOpen]);
 
   return (
     <div className="flex min-h-dvh gap-3 p-0 md:p-3">
@@ -124,6 +137,8 @@ function ShellInner({ user, children }: { user: ShellUser; children: React.React
       <MobileNav />
       <CaptureDialog />
       <SearchPalette />
+      <HelpDialog />
+      <Tour firstName={user.name.trim().split(/\s+/)[0] || user.name} />
       <TaskSheet />
       <EventDialog />
       <ReminderPoller />
@@ -139,7 +154,7 @@ function Sidebar({ user }: { user: ShellUser }) {
 
   return (
     <aside
-      className="sticky top-3 hidden h-[calc(100dvh-24px)] w-[232px] shrink-0 flex-col rounded-[26px] border border-white/8 bg-[rgb(9_15_40/0.78)] p-3 text-white shadow-[0_30px_80px_-30px_rgb(0_0_0/0.5)] backdrop-blur-2xl md:flex"
+      className="sticky top-3 hidden h-[calc(100dvh-24px)] w-58 shrink-0 flex-col rounded-[26px] border border-white/8 bg-[rgb(9_15_40/0.78)] p-3 text-white shadow-[0_30px_80px_-30px_rgb(0_0_0/0.5)] backdrop-blur-2xl md:flex"
       aria-label="Main"
     >
       <Link href="/today" className="flex items-center gap-2.5 px-2.5 pt-1.5 pb-5">
@@ -147,21 +162,22 @@ function Sidebar({ user }: { user: ShellUser }) {
         <span className="font-display text-[21px] leading-none font-medium tracking-[-0.02em]">LifePilot</span>
       </Link>
 
-      <nav className="flex flex-col gap-0.5">
+      <nav className="flex flex-col gap-0.5" data-tour="nav">
         {NAV.map((n) => {
           const active = pathname === n.href || pathname.startsWith(`${n.href}/`);
           return (
             <Link
               key={n.href}
               href={n.href}
+              data-tour={`nav-${n.href.slice(1)}`}
               aria-current={active ? "page" : undefined}
               className={cn(
                 "group relative flex h-10 items-center gap-3 rounded-[12px] px-3 text-[14.5px] transition-colors",
-                active ? "bg-white/[0.11] text-white" : "text-white/62 hover:bg-white/[0.06] hover:text-white",
+                active ? "bg-white/11 text-white" : "text-white/62 hover:bg-white/6 hover:text-white",
               )}
             >
-              {active ? <span className="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-full bg-sun" /> : null}
-              <n.icon className="size-[18px]" strokeWidth={1.8} />
+              {active ? <span className="absolute top-2.5 bottom-2.5 left-0 w-0.75 rounded-full bg-sun" /> : null}
+              <n.icon className="size-4.5" strokeWidth={1.8} />
               {n.label}
               {n.href === "/reminders" && waiting > 0 ? (
                 <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-sun px-1.5 text-[11px] font-semibold text-zenith tabular">{waiting}</span>
@@ -172,14 +188,14 @@ function Sidebar({ user }: { user: ShellUser }) {
       </nav>
 
       {areas?.length ? (
-        <div className="mt-7">
+        <div className="mt-7" data-tour="areas">
           <p className="px-3 pb-2 text-xs text-white/40">Areas</p>
           <div className="flex flex-col gap-0.5">
             {areas.map((a) => (
               <Link
                 key={a.id}
                 href={`/tasks?view=all&area=${a.id}`}
-                className="flex h-9 items-center gap-3 rounded-[10px] px-3 text-[14px] text-white/62 transition-colors hover:bg-white/[0.06] hover:text-white"
+                className="flex h-9 items-center gap-3 rounded-[10px] px-3 text-[14px] text-white/62 transition-colors hover:bg-white/6 hover:text-white"
               >
                 <span className="size-2.5 rounded-full" style={{ background: a.color, boxShadow: `0 0 10px ${a.color}` }} />
                 <span className="truncate">{a.name}</span>
@@ -193,17 +209,18 @@ function Sidebar({ user }: { user: ShellUser }) {
       <div className="mt-auto flex flex-col gap-0.5">
         <Link
           href="/settings"
+          data-tour="settings"
           aria-current={pathname.startsWith("/settings") ? "page" : undefined}
           className={cn(
             "flex h-10 items-center gap-3 rounded-[12px] px-3 text-[14.5px] transition-colors",
-            pathname.startsWith("/settings") ? "bg-white/[0.11] text-white" : "text-white/62 hover:bg-white/[0.06] hover:text-white",
+            pathname.startsWith("/settings") ? "bg-white/11 text-white" : "text-white/62 hover:bg-white/6 hover:text-white",
           )}
         >
-          <Settings className="size-[18px]" strokeWidth={1.8} />
+          <Settings className="size-4.5" strokeWidth={1.8} />
           Settings
         </Link>
-        <div className="mt-2 flex items-center gap-3 rounded-[14px] bg-white/[0.05] p-2.5">
-          <span className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-flight to-aurora text-[13px] font-semibold">
+        <div className="mt-2 flex items-center gap-3 rounded-[14px] bg-white/5 p-2.5">
+          <span className="grid size-8 place-items-center rounded-full bg-linear-to-br from-flight to-aurora text-[13px] font-semibold">
             {user.name.slice(0, 1).toUpperCase()}
           </span>
           <span className="min-w-0 flex-1">
@@ -215,7 +232,7 @@ function Sidebar({ user }: { user: ShellUser }) {
             onClick={() => void signOutHere()}
             aria-label="Sign out"
             title="Sign out"
-            className="grid size-8 shrink-0 place-items-center rounded-[10px] text-white/50 transition-colors hover:bg-white/[0.08] hover:text-white"
+            className="grid size-8 shrink-0 place-items-center rounded-[10px] text-white/50 transition-colors hover:bg-white/8 hover:text-white"
           >
             <LogOut className="size-4" strokeWidth={1.8} />
           </button>
@@ -239,11 +256,12 @@ function SkySwitch() {
         setMode(m);
         update.mutate({ skyMode: m });
       }}
+      data-tour="sky"
       title={`${label}. Click to change.`}
       aria-label={`${label}. Change sky mode`}
       className="grid size-10 place-items-center rounded-ctl text-fg-muted transition-colors hover:bg-well hover:text-fg"
     >
-      <Icon className="size-[18px]" />
+      <Icon className="size-4.5" />
     </button>
   );
 }
@@ -262,7 +280,8 @@ function TopBar({ user }: { user: ShellUser }) {
       <button
         type="button"
         onClick={() => setSearchOpen(true)}
-        className="veil ml-1 flex h-11 max-w-md flex-1 items-center gap-3 !rounded-full px-4 text-left text-[14.5px] text-fg-faint transition-colors hover:text-fg-muted md:ml-0"
+        data-tour="search"
+        className="veil ml-1 flex h-11 max-w-md flex-1 items-center gap-3 rounded-full! px-4 text-left text-[14.5px] text-fg-faint transition-colors hover:text-fg-muted md:ml-0"
       >
         <Search className="size-4" />
         <span className="flex-1 truncate">Search everything</span>
@@ -277,11 +296,12 @@ function TopBar({ user }: { user: ShellUser }) {
           <MenuTrigger asChild>
             <button
               type="button"
+              data-tour="notifications"
               aria-label={waiting.length ? `${waiting.length} reminders need attention` : "Notifications"}
               className="relative grid size-10 place-items-center rounded-ctl text-fg-muted hover:bg-well hover:text-fg"
             >
-              <Bell className="size-[18px]" />
-              {waiting.length ? <span className="absolute top-2 right-2 size-2 rounded-full bg-sun ring-2 ring-[var(--veil)]" /> : null}
+              <Bell className="size-4.5" />
+              {waiting.length ? <span className="absolute top-2 right-2 size-2 rounded-full bg-sun ring-2 ring-(--veil)" /> : null}
             </button>
           </MenuTrigger>
           <MenuContent className="w-72">
@@ -295,15 +315,15 @@ function TopBar({ user }: { user: ShellUser }) {
             <MenuItem onSelect={() => router.push("/reminders")}>All reminders</MenuItem>
           </MenuContent>
         </Menu>
-        <Button variant="primary" className="ml-1 hidden !rounded-full md:inline-flex" onClick={() => openCapture()}>
+        <Button variant="primary" className="ml-1 hidden rounded-full! md:inline-flex" onClick={() => openCapture()} data-tour="capture">
           <Plus className="size-4" strokeWidth={2.4} />
           Capture
           <Kbd>C</Kbd>
         </Button>
         <Menu>
           <MenuTrigger asChild>
-            <button type="button" aria-label="Account" className="ml-1 grid size-10 place-items-center rounded-full md:hidden">
-              <span className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-flight to-aurora text-[13px] font-semibold text-white">
+            <button type="button" aria-label="Account" data-tour="account" className="ml-1 grid size-10 place-items-center rounded-full md:hidden">
+              <span className="grid size-8 place-items-center rounded-full bg-linear-to-br from-flight to-aurora text-[13px] font-semibold text-white">
                 {user.name.slice(0, 1).toUpperCase()}
               </span>
             </button>
@@ -329,17 +349,19 @@ function MobileNav() {
   return (
     <nav
       aria-label="Main"
-      className="veil fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 flex h-16 items-center justify-around !rounded-[24px] px-2 md:hidden"
+      data-tour="nav"
+      className="veil fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 flex h-16 items-center justify-around rounded-3xl! px-2 md:hidden"
     >
       {items.map((n, i) =>
         n ? (
           <Link
             key={n.href}
             href={n.href}
+            data-tour={`nav-${n.href.slice(1)}`}
             aria-current={pathname.startsWith(n.href) ? "page" : undefined}
             className={cn("flex w-14 flex-col items-center gap-1 text-[11px]", pathname.startsWith(n.href) ? "text-accent" : "text-fg-muted")}
           >
-            <n.icon className="size-[21px]" strokeWidth={pathname.startsWith(n.href) ? 2.2 : 1.8} />
+            <n.icon className="size-5.25" strokeWidth={pathname.startsWith(n.href) ? 2.2 : 1.8} />
             {n.label}
           </Link>
         ) : (
@@ -348,6 +370,7 @@ function MobileNav() {
             type="button"
             onClick={() => openCapture()}
             aria-label="Capture"
+            data-tour="capture"
             className="-mt-7 grid size-14 place-items-center rounded-full bg-accent text-accent-fg shadow-[0_12px_30px_-8px_color-mix(in_oklab,var(--accent)_80%,transparent),inset_0_1px_0_rgb(255_255_255/0.3)] active:scale-95"
           >
             <Plus className="size-6" strokeWidth={2.4} />

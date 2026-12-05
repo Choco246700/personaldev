@@ -343,6 +343,10 @@ export const preferencesInput = z.object({
   documentLanguages,
   /** The account's currency (ISO 4217). Null until the app has guessed it from the browser's region. */
   currency: currencyCode.nullable(),
+  /** The welcome tour was finished or skipped. Settings can start it again. */
+  tourSeen: z.boolean(),
+  /** The getting-started list on Today was put away. */
+  hideGettingStarted: z.boolean(),
 });
 export type Preferences = z.infer<typeof preferencesInput>;
 export const preferencesPatch = preferencesInput.partial();
@@ -365,6 +369,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   location: null,
   documentLanguages: ["eng"],
   currency: null,
+  tourSeen: false,
+  hideGettingStarted: false,
 };
 
 // ── Plan acceptance ─────────────────────────────────────────────────────

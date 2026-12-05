@@ -94,7 +94,7 @@ function CalendarLive() {
           : "Next 30 days";
 
   return (
-    <div className="veil flex h-[calc(100dvh-110px)] min-h-[560px] flex-col overflow-hidden">
+    <div className="veil flex h-[calc(100dvh-110px)] min-h-140 flex-col overflow-hidden">
       <header className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-4 sm:px-6">
         <h1 className="mr-2 font-display text-[clamp(1.6rem,1.3rem+1vw,2.2rem)] leading-none tracking-[-0.02em]">{title}</h1>
         {view !== "agenda" ? (
@@ -321,14 +321,14 @@ function TimeGrid({ days, events, tasks, areas, dayStart }: { days: Date[]; even
                     style={{ top: (differenceInMinutes(new Date(t.dueAt!), startOfDay(d)) / 60) * HOUR - 8 }}
                     title={`Due: ${t.title}`}
                   >
-                    <span className="size-2.5 shrink-0 rounded-full border-[1.75px] border-sun-deep bg-[var(--pane)]" />
+                    <span className="size-2.5 shrink-0 rounded-full border-[1.75px] border-sun-deep bg-(--pane)" />
                     <span className="truncate">{t.title}</span>
                   </button>
                 ))}
                 {today ? (
                   <div className="pointer-events-none absolute inset-x-0 z-10 flex items-center" style={{ top: (differenceInMinutes(now, startOfDay(d)) / 60) * HOUR }}>
                     <span className="-ml-1.5 size-3 rounded-full bg-sun shadow-[0_0_12px_var(--color-sun)]" />
-                    <span className="h-[2px] flex-1 bg-sun" />
+                    <span className="h-0.5 flex-1 bg-sun" />
                   </div>
                 ) : null}
               </div>
@@ -426,7 +426,7 @@ function Agenda({ events, tasks }: { events: OccurrenceDTO[]; tasks: TaskDTO[] }
                 <li key={r.key}>
                   <button type="button" onClick={r.open} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left hover:bg-well">
                     <span className="w-24 shrink-0 text-[13px] text-fg-muted tabular">{r.allDay ? (r.kind === "task" ? "Due" : "All day") : `${format(r.at, "H:mm")}${r.end ? `–${format(r.end, "H:mm")}` : ""}`}</span>
-                    <span className={cn("h-6 w-[3px] shrink-0 rounded-full", r.kind === "task" ? "bg-sun" : r.kind === "focus" ? "bg-aurora/60" : "bg-flight")} />
+                    <span className={cn("h-6 w-0.75 shrink-0 rounded-full", r.kind === "task" ? "bg-sun" : r.kind === "focus" ? "bg-aurora/60" : "bg-flight")} />
                     <span className="min-w-0">
                       <span className="block truncate">{r.title}</span>
                       {r.sub ? <span className="block truncate text-xs text-fg-faint">{r.sub}</span> : null}

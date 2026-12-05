@@ -364,7 +364,7 @@ function Subtasks({ task, areaColor }: { task: TaskDTO; areaColor?: string }) {
           create.mutate({ title: t, parentId: task.id, status: "next" }, { onSuccess: () => setDraft("") });
         }}
       >
-        <Plus className="size-[18px] text-fg-faint" />
+        <Plus className="size-4.5 text-fg-faint" />
         <input
           aria-label="Add a subtask"
           value={draft}

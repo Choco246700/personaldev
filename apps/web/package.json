@@ -8,7 +8,9 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc -p . --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "node scripts/lint-classes.mjs",
+    "lint:fix": "node scripts/lint-classes.mjs --fix"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

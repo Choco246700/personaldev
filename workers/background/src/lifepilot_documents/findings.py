@@ -48,9 +48,9 @@ DATE_PATTERNS = [
     re.compile(r"(?<!\d)(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})(?!\d)"),
     # 12 Mar 2027, 12th of March, 2027, 12 MAR /MARS 2027, 1er janvier 2027, 12 de marzo de 2027, 12. März 2027
     # (OCR often reads the French "1er" as "ler" or "Ier".)
-    re.compile(rf"(?<![\d\w])(?P<d>\d{{1,2}}|[lI](?=er\b)){_ORD}\.?\s*(?:(?:of|de)\s+)?{_MONTH}\s*(?:,|de\b)?\s*(?P<y>\d{{4}}|\d{{2}})(?!\d)", re.I),
+    re.compile(rf"(?<![\d\w])(?P<d>\d{{1,2}}|[lI](?=er\b)){_ORD}\.?\s*(?:(?:of|de)\s+)?{_MONTH}\s*(?:,|de\b)?\s*(?P<y>\d{{4}}|\d{{2}})(?!\d)", re.IGNORECASE),
     # March 12, 2027
-    re.compile(rf"\b{_MONTH}\s+(?P<d>\d{{1,2}}){_ORD},?\s+(?P<y>\d{{4}})(?!\d)", re.I),
+    re.compile(rf"\b{_MONTH}\s+(?P<d>\d{{1,2}}){_ORD},?\s+(?P<y>\d{{4}})(?!\d)", re.IGNORECASE),
     # 12/03/2027, 12.03.27, 12-03-2027 (order from the user's preference)
     # (a full stop may end the sentence: "payable by 20/12/2026.")
     re.compile(r"(?<![\d/.-])(?P<a>\d{1,2})(?P<sep>[/.-])(?P<b>\d{1,2})(?P=sep)(?P<y>\d{4}|\d{2})(?![\d/-])(?!\.\d)"),
@@ -66,34 +66,34 @@ KIND_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         r"|date\s+de\s+debut|a\s+compter\s+du|valable\s+a\s+partir\s+du|debut"  # fr
         r"|fecha\s+de\s+inicio|desde|a\s+partir\s+de|inicio"  # es / pt
         r"|data\s+de\s+inicio"  # pt
-        r"|gultig\s+ab|beginn|ab\s+dem)\b", re.I)),  # de
+        r"|gultig\s+ab|beginn|ab\s+dem)\b", re.IGNORECASE)),  # de
     ("issue", re.compile(
         r"\b(issue[ds]?|date\s+of\s+issue|dated|made\s+on|signed(\s+on)?|entered\s+into|invoice\s+date|receipt\s+date|purchase\s+date|date\s+of\s+purchase|delivered"
         r"|date\s+de\s+delivrance|delivre(e)?(\s+le)?|emis(e)?\s+le|date\s+d'emission|fait\s+le|date\s+de\s+(la\s+)?facture"  # fr
         r"|fecha\s+de\s+(expedicion|emision|factura)|expedid[oa]|emitid[oa]"  # es
         r"|data\s+de\s+emissao|emissao"  # pt
-        r"|ausgestellt(\s+am)?|ausstellungsdatum|rechnungsdatum)\b", re.I)),  # de
+        r"|ausgestellt(\s+am)?|ausstellungsdatum|rechnungsdatum)\b", re.IGNORECASE)),  # de
     ("due", re.compile(
         r"\b(due|pay(ment)?\s+by|payable\s+(by|on|before)|deadline|submit\s+by|settle\s+by"
         r"|date\s+d'echeance|echeance|a\s+payer\s+(avant|le)|payable\s+(avant|le)|date\s+limite"  # fr
         r"|fecha\s+de\s+vencimiento|vencimiento|pagar\s+antes\s+de|fecha\s+limite"  # es
         r"|vencimento|pagar\s+ate|data\s+limite"  # pt
-        r"|fallig(keitsdatum)?|zahlbar\s+bis)\b", re.I)),  # de
+        r"|fallig(keitsdatum)?|zahlbar\s+bis)\b", re.IGNORECASE)),  # de
     ("renewal", re.compile(
         r"\b(renew\w*|end\s+date|ends?\b|ending|terminat\w*|lease\s+(end|expir)\w*|term\s+ends?|until|till"
         r"|date\s+de\s+fin|fin\s+du\s+bail|jusqu'au|resiliation|renouvel\w*"  # fr
         r"|fecha\s+de\s+(fin|terminacion)|hasta|terminacion|renovacion"  # es
         r"|data\s+de\s+termino|termino|ate|renovacao"  # pt
-        r"|enddatum|bis|kundigung|laufzeit\s+bis|verlangerung)\b", re.I)),  # de
+        r"|enddatum|bis|kundigung|laufzeit\s+bis|verlangerung)\b", re.IGNORECASE)),  # de
     ("expiry", re.compile(
         r"\b(expir\w*|exp\.?(\s+date)?|valid\s+(until|till|thru|through|to)|not\s+valid\s+after|use\s+by|best\s+before"
         r"|date\s+d'expiration|expire\s+le|valable\s+jusqu'au|date\s+de\s+validite|a\s+consommer\s+avant"  # fr
         r"|fecha\s+de\s+caducidad|caduca|caducidad|valido\s+hasta"  # es
         r"|validade|data\s+de\s+validade|valido\s+ate|expira"  # pt
-        r"|gultig\s+bis|ablaufdatum|lauft\s+ab|verfallsdatum|haltbar\s+bis)\b", re.I)),  # de
+        r"|gultig\s+bis|ablaufdatum|lauft\s+ab|verfallsdatum|haltbar\s+bis)\b", re.IGNORECASE)),  # de
 ]
-BIRTH = re.compile(r"\b(birth|born|d\.?o\.?b\.?|naissance|ne\(?e?\)?\s+le|nacimiento|nascimento|geburt\w*|geboren|geb\.)", re.I)
-RANGE_LINK = re.compile(r"(to|until|till|through|thru|au|al|a|ate|bis|-|–|—)", re.I)
+BIRTH = re.compile(r"\b(birth|born|d\.?o\.?b\.?|naissance|ne\(?e?\)?\s+le|nacimiento|nascimento|geburt\w*|geboren|geb\.)", re.IGNORECASE)
+RANGE_LINK = re.compile(r"(to|until|till|through|thru|au|al|a|ate|bis|-|–|—)", re.IGNORECASE)
 
 KIND_ORDER = {"expiry": 0, "renewal": 1, "due": 2, "start": 3, "issue": 4, "date": 5}
 MAX_FINDINGS = 12
@@ -137,9 +137,7 @@ def _parse(match: re.Match[str], date_order: str) -> date | None:
         a, b = int(g["a"]), int(g["b"])
         if a > 12 and b <= 12:
             day, month = a, b
-        elif b > 12 and a <= 12:
-            day, month = b, a
-        elif date_order == "MDY":
+        elif (b > 12 and a <= 12) or date_order == "MDY":
             day, month = b, a
         else:
             day, month = a, b

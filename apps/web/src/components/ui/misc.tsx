@@ -36,7 +36,7 @@ export function TaskCheck({
         style={{ borderColor: color, background: checked ? color : "transparent" }}
       />
       <span
-        className="absolute inset-[3px] rounded-full opacity-0 transition-opacity group-hover:opacity-20"
+        className="absolute inset-0.75 rounded-full opacity-0 transition-opacity group-hover:opacity-20"
         style={{ background: checked ? "transparent" : color }}
       />
       <Check
@@ -87,7 +87,7 @@ export function Switch({ checked, onCheckedChange, label }: { checked: boolean; 
       aria-label={label}
       className="relative h-6 w-10 shrink-0 rounded-full bg-line-strong transition-colors data-[state=checked]:bg-accent"
     >
-      <S.Thumb className="block size-5 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform duration-200 data-[state=checked]:translate-x-[18px]" />
+      <S.Thumb className="block size-5 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform duration-200 data-[state=checked]:translate-x-4.5" />
     </S.Root>
   );
 }

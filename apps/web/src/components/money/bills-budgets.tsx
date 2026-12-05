@@ -186,14 +186,14 @@ function BillForm({ bill, onDone }: { bill: BillDTO | null; onDone: () => void }
           </Field>
         ) : null}
       </div>
-      <Field label="Notes">{(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Account number, how to pay" className="!min-h-16" />}</Field>
+      <Field label="Notes">{(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Account number, how to pay" className="min-h-16!" />}</Field>
       {error ? <p className="text-[13px] text-danger" role="alert">{error}</p> : null}
       <div className="flex items-center justify-between gap-2">
         {bill ? (
           <Button
             type="button"
             variant="ghost"
-            className="!text-danger"
+            className="text-danger!"
             onClick={() => {
               if (window.confirm(`Delete “${bill.title}”? Payments already recorded stay in your spending.`)) del.mutate(bill.id, { onSuccess: onDone });
             }}
@@ -319,7 +319,7 @@ function BudgetRow({ row, currency }: { row: MoneySummaryDTO["categories"][numbe
         <span className="min-w-0 flex-1 truncate text-[14.5px]">{categoryLabel(row.category)}</span>
         {editing ? (
           <form onSubmit={commit} className="flex items-center gap-1.5">
-            <Input aria-label={`Monthly budget for ${categoryLabel(row.category)}`} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} autoFocus className="!h-8 !w-24 !px-2 text-right text-[14px]" placeholder="None" />
+            <Input aria-label={`Monthly budget for ${categoryLabel(row.category)}`} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} autoFocus className="h-8! w-24! px-2! text-right text-[14px]" placeholder="None" />
             <Button size="sm" type="submit" variant="primary" loading={setBudget.isPending}>
               Save
             </Button>
@@ -359,14 +359,14 @@ function NewBudget({ currency, categories, onDone }: { currency: string; categor
         setBudget.mutate({ category, amount: v }, { onSuccess: onDone });
       }}
     >
-      <Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)} className="!h-10 min-w-0 flex-1">
+      <Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)} className="h-10! min-w-0 flex-1">
         {categories.map((c) => (
           <option key={c} value={c}>
             {categoryLabel(c)}
           </option>
         ))}
       </Select>
-      <Input aria-label={`Monthly amount in ${currency}`} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Per month" autoFocus className="!h-10 !w-28" />
+      <Input aria-label={`Monthly amount in ${currency}`} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Per month" autoFocus className="h-10! w-28!" />
       <Button type="submit" variant="primary" loading={setBudget.isPending}>
         Set
       </Button>

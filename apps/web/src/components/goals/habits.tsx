@@ -85,7 +85,7 @@ export function HabitDots({ habit, today, days = 14 }: { habit: HabitDTO; today:
   const done = new Set(habit.recent);
   const list = Array.from({ length: days }, (_, i) => addDay(today, i - days + 1));
   return (
-    <ol className="flex items-center gap-[5px]" aria-label={`${habit.title}, last ${days} days`}>
+    <ol className="flex items-center gap-1.25" aria-label={`${habit.title}, last ${days} days`}>
       {list.map((day) => {
         const isDone = done.has(day);
         const before = day < habit.startDay && !isDone;
@@ -300,7 +300,7 @@ function HabitForm({ habit, goalId, onDone }: { habit: HabitDTO | null; goalId: 
         ) : null}
         {kind === "weekly" ? (
           <div className="flex items-center gap-2 text-[14px] text-fg-muted">
-            <Select aria-label="Times a week" value={times} onChange={(e) => setTimes(Number(e.target.value))} className="!h-9 !w-20">
+            <Select aria-label="Times a week" value={times} onChange={(e) => setTimes(Number(e.target.value))} className="h-9! w-20!">
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <option key={n} value={n}>
                   {n}
@@ -320,7 +320,7 @@ function HabitForm({ habit, goalId, onDone }: { habit: HabitDTO | null; goalId: 
           </span>
           <Switch checked={remind} onCheckedChange={setRemind} label="Nudge me" />
         </div>
-        {remind ? <Input type="time" aria-label="Nudge time" value={time} onChange={(e) => setTime(e.target.value)} className="!w-36" required /> : null}
+        {remind ? <Input type="time" aria-label="Nudge time" value={time} onChange={(e) => setTime(e.target.value)} className="w-36!" required /> : null}
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -351,7 +351,7 @@ function HabitForm({ habit, goalId, onDone }: { habit: HabitDTO | null; goalId: 
       </div>
 
       <Field label="Notes">
-        {(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Why it matters, or how you'll do it" className="!min-h-20" />}
+        {(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Why it matters, or how you'll do it" className="min-h-20!" />}
       </Field>
 
       {error ? <p className="text-[13px] text-danger" role="alert">{error}</p> : null}

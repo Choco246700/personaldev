@@ -83,7 +83,7 @@ export function SpendChart({ summary }: { summary: MoneySummaryDTO }) {
       {budget ? (
         <figcaption className="mb-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-fg-muted">
           <span className="inline-flex items-center gap-2">
-            <span className="h-[2px] w-5 rounded-full bg-flight" />
+            <span className="h-0.5 w-5 rounded-full bg-flight" />
             Spent in budgeted categories
           </span>
           <span className="inline-flex items-center gap-2">
@@ -160,7 +160,7 @@ export function SpendChart({ summary }: { summary: MoneySummaryDTO }) {
         </svg>
         {h && hover !== null ? (
           <div
-            className="pointer-events-none absolute top-0 z-10 w-max min-w-40 rounded-[12px] bg-[var(--sheet)] px-3 py-2 text-[12.5px] shadow-[var(--veil-shadow)] backdrop-blur-xl"
+            className="pointer-events-none absolute top-0 z-10 w-max min-w-40 rounded-[12px] bg-(--sheet) px-3 py-2 text-[12.5px] shadow-(--veil-shadow) backdrop-blur-xl"
             style={{ left: Math.min(Math.max(x(hover) - 80, 0), width - 170) }}
             role="status"
           >

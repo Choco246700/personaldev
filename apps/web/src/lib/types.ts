@@ -122,3 +122,12 @@ export interface MoneySummaryDTO {
   days: { day: string; spent: number; budgeted: number }[];
   others: { currency: string; income: number; spent: number }[];
 }
+
+/** First steps taken (see server/services/getting-started.ts). */
+export interface GettingStartedDTO {
+  task: boolean;
+  checklist: boolean;
+  document: boolean;
+  passkey: boolean;
+  email: boolean;
+}

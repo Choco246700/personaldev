@@ -26,7 +26,7 @@ export function HouseholdSection() {
       description="Share parts of LifePilot with the people you live with. Members can see and edit the areas you choose to share, with their tasks, events, notes and bills, and read the documents you share. Reminders, habits, goals and spending stay yours."
     >
       {!data ? (
-        <div className="h-24 animate-pulse rounded-[16px] bg-well" />
+        <div className="h-24 animate-pulse rounded-2xl bg-well" />
       ) : data.household ? (
         <Members data={data} household={data.household} />
       ) : (
@@ -44,7 +44,7 @@ function NoHousehold({ data }: { data: HouseholdDTO }) {
       {data.invitations.length ? (
         <ul className="flex flex-col gap-2">
           {data.invitations.map((inv) => (
-            <li key={inv.id} className="flex flex-wrap items-center gap-3 rounded-[16px] bg-[color-mix(in_oklab,var(--accent)_9%,transparent)] px-4 py-3">
+            <li key={inv.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-[color-mix(in_oklab,var(--accent)_9%,transparent)] px-4 py-3">
               <Mail className="size-4 text-accent" />
               <p className="min-w-0 flex-1 text-[15px]">
                 {inv.invitedBy ? `${inv.invitedBy} invited you to ` : "You're invited to "}
@@ -150,7 +150,7 @@ function Members({ data, household }: { data: HouseholdDTO; household: NonNullab
         ))}
         {household.invites.map((inv) => (
           <li key={inv.id} className="group flex items-center gap-3 rounded-[12px] px-2 py-2 hover:bg-well">
-            <span aria-hidden className="grid size-[30px] place-items-center rounded-full border border-dashed border-line-strong text-fg-faint">
+            <span aria-hidden className="grid size-7.5 place-items-center rounded-full border border-dashed border-line-strong text-fg-faint">
               <Mail className="size-3.5" />
             </span>
             <span className="min-w-0 flex-1">
@@ -276,7 +276,7 @@ export function ItemsChoice({ value, onChange, household, deleting }: { value: "
             value === o.value ? "bg-[color-mix(in_oklab,var(--accent)_8%,transparent)] ring-accent" : "ring-line hover:bg-well",
           )}
         >
-          <input type="radio" name="household-items" value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} className="mt-1 accent-[var(--accent)]" />
+          <input type="radio" name="household-items" value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} className="mt-1 accent-(--accent)" />
           <span>
             <span className="block text-[15px]">{o.title}</span>
             <span className="block text-[12.5px] text-fg-faint">{o.hint}</span>

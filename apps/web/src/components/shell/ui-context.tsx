@@ -20,6 +20,12 @@ interface UIState {
   closeCapture: () => void;
   searchOpen: boolean;
   setSearchOpen: (v: boolean) => void;
+  /** The welcome tour. */
+  tourOpen: boolean;
+  setTourOpen: (v: boolean) => void;
+  /** Shortcuts and capture tips. */
+  helpOpen: boolean;
+  setHelpOpen: (v: boolean) => void;
 }
 
 const Ctx = createContext<UIState | null>(null);
@@ -29,6 +35,8 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
   const [eventDraft, openEvent] = useState<EventDraft | null>(null);
   const [capture, setCapture] = useState({ open: false, text: "" });
   const [searchOpen, setSearchOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const value = useMemo<UIState>(
     () => ({
       taskId,
@@ -40,8 +48,12 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
       closeCapture: () => setCapture((c) => ({ ...c, open: false })),
       searchOpen,
       setSearchOpen,
+      tourOpen,
+      setTourOpen,
+      helpOpen,
+      setHelpOpen,
     }),
-    [taskId, eventDraft, capture, searchOpen],
+    [taskId, eventDraft, capture, searchOpen, tourOpen, helpOpen],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

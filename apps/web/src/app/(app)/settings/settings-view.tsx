@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { LanguagePicker } from "@/components/documents/language-picker";
+import { useUI } from "@/components/shell/ui-context";
 import { useSky } from "@/components/sky/sky-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -37,6 +38,7 @@ const SECTIONS = [
   ["household", "Household"],
   ["areas", "Areas"],
   ["security", "Sign-in & security"],
+  ["help", "Help"],
   ["data", "Your data"],
 ] as const;
 
@@ -106,7 +108,7 @@ export function SettingsView({ user }: { user: SettingsUser }) {
     document.getElementById("notifications")?.scrollIntoView();
   }, []);
   return (
-    <div className="mx-auto grid max-w-[1080px] grid-cols-1 gap-3 lg:grid-cols-[220px_1fr]">
+    <div className="mx-auto grid max-w-270 grid-cols-1 gap-3 lg:grid-cols-[220px_1fr]">
       <nav aria-label="Settings sections" className="hidden lg:block">
         <div className="veil sticky top-3 p-3">
           <p className="px-3 pt-2 pb-3 font-display text-2xl">Settings</p>
@@ -121,7 +123,7 @@ export function SettingsView({ user }: { user: SettingsUser }) {
                 active === id ? "bg-well font-medium text-fg" : "text-fg-muted hover:bg-well hover:text-fg",
               )}
             >
-              {active === id ? <span aria-hidden className="absolute top-2 bottom-2 left-0 w-[3px] rounded-full bg-accent" /> : null}
+              {active === id ? <span aria-hidden className="absolute top-2 bottom-2 left-0 w-0.75 rounded-full bg-accent" /> : null}
               {label}
             </a>
           ))}
@@ -139,11 +141,12 @@ export function SettingsView({ user }: { user: SettingsUser }) {
             <MoneySection prefs={prefs} />
           </>
         ) : (
-          <div className="mt-10 h-64 animate-pulse rounded-[16px] bg-well" />
+          <div className="mt-10 h-64 animate-pulse rounded-2xl bg-well" />
         )}
         <HouseholdSection />
         <Areas />
         <Security />
+        {prefs ? <HelpSection prefs={prefs} /> : null}
         <Data />
       </div>
     </div>
@@ -220,7 +223,7 @@ function Day({ prefs }: { prefs: Preferences }) {
             defaultValue={prefs.planLoad * 100}
             onPointerUp={(e) => save({ planLoad: Number((e.target as HTMLInputElement).value) / 100 })}
             onKeyUp={(e) => save({ planLoad: Number((e.target as HTMLInputElement).value) / 100 })}
-            className="w-48 accent-[var(--accent)]"
+            className="w-48 accent-(--accent)"
           />
         </Row>
         <Row label="Week starts on">
@@ -265,7 +268,7 @@ function SkySection() {
                 setMode(o.value);
                 update.mutate({ skyMode: o.value });
               }}
-              className={cn("overflow-hidden rounded-[18px] text-left transition-shadow", mode === o.value ? "shadow-[0_0_0_2px_var(--accent)]" : "shadow-[0_0_0_1px_var(--line-strong)] hover:shadow-[0_0_0_1px_var(--fg-faint)]")}
+              className={cn("overflow-hidden rounded-pane text-left transition-shadow", mode === o.value ? "shadow-[0_0_0_2px_var(--accent)]" : "shadow-[0_0_0_1px_var(--line-strong)] hover:shadow-[0_0_0_1px_var(--fg-faint)]")}
             >
               <span className="block h-24" style={{ background: bg }} />
               <span className="block px-4 py-3">
@@ -535,7 +538,7 @@ function Areas() {
                   aria-label={`Colour ${c}`}
                   aria-pressed={a.color.toUpperCase() === c}
                   onClick={() => saveArea.mutate({ id: a.id, body: { color: c } })}
-                  className={cn("size-4 rounded-full transition-transform", a.color.toUpperCase() === c ? "scale-110 ring-2 ring-[var(--fg)] ring-offset-2 ring-offset-[var(--pane)]" : "opacity-40 hover:opacity-100")}
+                  className={cn("size-4 rounded-full transition-transform", a.color.toUpperCase() === c ? "scale-110 ring-2 ring-(--fg) ring-offset-2 ring-offset-(--pane)" : "opacity-40 hover:opacity-100")}
                   style={{ background: c }}
                 />
               ))}
@@ -749,6 +752,34 @@ function describeAgent(ua?: string | null) {
   const browser = /edg\//i.test(ua) ? "Edge" : /chrome\//i.test(ua) ? "Chrome" : /firefox\//i.test(ua) ? "Firefox" : /safari\//i.test(ua) ? "Safari" : "Browser";
   const os = /iphone|ipad/i.test(ua) ? "iOS" : /android/i.test(ua) ? "Android" : /mac os x/i.test(ua) ? "macOS" : /windows/i.test(ua) ? "Windows" : /linux/i.test(ua) ? "Linux" : "";
   return os ? `${browser} on ${os}` : browser;
+}
+
+function HelpSection({ prefs }: { prefs: Preferences }) {
+  const { setTourOpen, setHelpOpen } = useUI();
+  const update = useUpdatePreferences();
+  return (
+    <Section id="help" title="Help">
+      <div className="divide-y divide-line">
+        <Row label="Welcome tour" hint="A one-minute look at the parts of LifePilot worth knowing">
+          <Button size="sm" onClick={() => setTourOpen(true)}>
+            Take the tour
+          </Button>
+        </Row>
+        <Row label="Getting started on Today" hint="First steps that tick themselves off as you go">
+          <Switch
+            checked={!prefs.hideGettingStarted}
+            onCheckedChange={(on) => update.mutate({ hideGettingStarted: !on }, { onSuccess: () => toast.success(on ? "Shown on Today" : "Hidden", { id: "prefs" }) })}
+            label="Show getting started on Today"
+          />
+        </Row>
+        <Row label="Shortcuts and tips" hint="Keyboard shortcuts, and what the capture box understands. Press ? anywhere.">
+          <Button size="sm" onClick={() => setHelpOpen(true)}>
+            Show
+          </Button>
+        </Row>
+      </div>
+    </Section>
+  );
 }
 
 function Data() {

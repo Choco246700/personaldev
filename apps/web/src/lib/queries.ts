@@ -24,6 +24,7 @@ import type {
   SearchResultDTO,
   SubtaskDTO,
   TaskDTO,
+  GettingStartedDTO,
 } from "./types";
 
 export const keys = {
@@ -38,6 +39,7 @@ export const keys = {
   household: ["household"] as const,
   status: ["status"] as const,
   preferences: ["preferences"] as const,
+  gettingStarted: ["getting-started"] as const,
   plan: ["plan"] as const,
   search: (q: string) => ["search", q] as const,
   documents: ["documents"] as const,
@@ -64,6 +66,7 @@ function invalidateTime(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: keys.reminders });
   qc.invalidateQueries({ queryKey: keys.plan });
   qc.invalidateQueries({ queryKey: keys.goals });
+  qc.invalidateQueries({ queryKey: keys.gettingStarted });
 }
 
 // ── Tasks ────────────────────────────────────────────────────────────────
@@ -373,6 +376,16 @@ export function useUpdatePreferences() {
   });
 }
 
+/** First steps taken, for the getting-started list. Read fresh each time Today shows it. */
+export function useGettingStarted(enabled = true) {
+  return useQuery({
+    queryKey: keys.gettingStarted,
+    queryFn: () => api<{ steps: GettingStartedDTO }>("/getting-started").then((r) => r.steps),
+    staleTime: 0,
+    enabled,
+  });
+}
+
 // ── Plan, search ─────────────────────────────────────────────────────────
 export function usePlan(enabled: boolean) {
   return useQuery({
@@ -514,6 +527,7 @@ export function useHabits(archived = false) {
 /** Habits feed goals and reminders, so both refresh when one changes. */
 function invalidateHabits(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: keys.habits });
+  qc.invalidateQueries({ queryKey: keys.gettingStarted });
   qc.invalidateQueries({ queryKey: keys.goals });
   qc.invalidateQueries({ queryKey: keys.reminders });
 }

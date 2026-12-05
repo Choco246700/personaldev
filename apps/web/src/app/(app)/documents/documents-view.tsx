@@ -149,10 +149,10 @@ export function DocumentsView() {
         }`;
 
   return (
-    <div className="mx-auto flex max-w-[1180px] flex-col gap-3">
+    <div className="mx-auto flex max-w-295 flex-col gap-3">
       <section className="veil relative overflow-hidden px-5 pt-6 pb-3 sm:px-8 sm:pt-8" aria-labelledby="documents-title">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-          <div className="max-w-[620px]">
+          <div className="max-w-155">
             <h1 id="documents-title" className="font-display text-display-lg">Documents</h1>
             <p className="mt-3 text-[16px] text-pretty text-fg-muted">{summary}</p>
           </div>
@@ -174,7 +174,7 @@ export function DocumentsView() {
             }}
           />
         </div>
-        {mounted ? <YearArc docs={all ?? []} onSelect={select} /> : <div className="h-[200px]" />}
+        {mounted ? <YearArc docs={all ?? []} onSelect={select} /> : <div className="h-50" />}
       </section>
 
       {uploads.length ? (
@@ -215,7 +215,7 @@ export function DocumentsView() {
               <CategoryChip key={c} active={category === c} onClick={() => setCategory(c)} label={DOCUMENT_CATEGORY_LABEL[c]} count={counts[c] ?? 0} />
             ))}
           </div>
-          <label className="well flex h-10 w-full items-center gap-2 px-3 sm:w-[280px]">
+          <label className="well flex h-10 w-full items-center gap-2 px-3 sm:w-70">
             <Search className="size-4 text-fg-faint" />
             <span className="sr-only">Search documents</span>
             <input
@@ -231,7 +231,7 @@ export function DocumentsView() {
           <Grid>
             {[0, 1, 2, 3, 4].map((i) => (
               <div key={i}>
-                <div className="aspect-[3/4] animate-pulse rounded-[10px] bg-well" />
+                <div className="aspect-3/4 animate-pulse rounded-[10px] bg-well" />
                 <div className="mt-3 h-4 w-3/4 animate-pulse rounded bg-well" />
               </div>
             ))}
@@ -250,7 +250,7 @@ export function DocumentsView() {
       <DocumentSheet id={selectedId} onClose={() => select(null)} />
 
       {dragging ? (
-        <div className="pointer-events-none fixed inset-0 z-[60] grid place-items-center bg-[rgb(8_12_32/0.35)] backdrop-blur-[3px]">
+        <div className="pointer-events-none fixed inset-0 z-60 grid place-items-center bg-[rgb(8_12_32/0.35)] backdrop-blur-[3px]">
           <div className="veil flex flex-col items-center gap-3 px-12 py-10 text-center">
             <FileUp className="size-8 text-accent" />
             <p className="font-display text-2xl">Drop to add to your documents</p>
@@ -275,7 +275,7 @@ function CategoryChip({ active, onClick, label, count }: { active: boolean; onCl
       onClick={onClick}
       className={cn(
         "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-colors",
-        active ? "bg-fg text-[var(--fg-inverse)]" : "bg-well text-fg-muted hover:text-fg",
+        active ? "bg-fg text-(--fg-inverse)" : "bg-well text-fg-muted hover:text-fg",
       )}
     >
       {label}
@@ -296,7 +296,7 @@ function DocumentCard({ doc, onOpen, mounted }: { doc: DocumentDTO; onOpen: () =
         : `${DOCUMENT_CATEGORY_LABEL[doc.category]}, added ${mounted ? format(new Date(doc.createdAt), "d MMM") : ""}`;
   return (
     <button type="button" onClick={onOpen} className="group flex flex-col text-left outline-none">
-      <Paper doc={doc} className="transition-[transform,box-shadow] duration-300 ease-[var(--ease-glide)] group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-[var(--accent)]" />
+      <Paper doc={doc} className="transition-[transform,box-shadow] duration-300 ease-glide group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-(--accent)" />
       <span className="mt-3 line-clamp-2 text-[14.5px] leading-snug font-medium">{doc.title}</span>
       <span className={cn("mt-0.5 text-[13px]", tone && !isReading(doc) && doc.status !== "failed" ? tone.cls : "text-fg-faint")}>{meta}</span>
     </button>
@@ -311,7 +311,7 @@ function EmptyState({ searching, q, category, onAdd }: { searching: boolean; q: 
     <button
       type="button"
       onClick={onAdd}
-      className="flex flex-col items-center gap-3 rounded-[18px] border border-dashed border-line-strong px-6 py-14 text-center transition-colors hover:bg-well"
+      className="flex flex-col items-center gap-3 rounded-pane border border-dashed border-line-strong px-6 py-14 text-center transition-colors hover:bg-well"
     >
       <FileUp className="size-7 text-fg-faint" />
       <span className="font-display text-xl">{category ? `No ${DOCUMENT_CATEGORY_LABEL[category as DocumentCategory].toLowerCase()} documents yet` : "Add your first document"}</span>

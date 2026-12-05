@@ -47,7 +47,7 @@ export function RemindersView() {
   }
 
   return (
-    <div className="veil mx-auto flex min-h-[calc(100dvh-110px)] max-w-[880px] flex-col px-3 pt-6 pb-10 sm:px-6 sm:pt-8">
+    <div className="veil mx-auto flex min-h-[calc(100dvh-110px)] max-w-220 flex-col px-3 pt-6 pb-10 sm:px-6 sm:pt-8">
       <header className="flex flex-wrap items-end justify-between gap-4 px-3">
         <div>
           <h1 className="font-display text-display">Reminders</h1>
@@ -190,7 +190,7 @@ function NotificationPrompt() {
   if (prefs.browserNotifications && Notification.permission === "granted") return null;
   const denied = Notification.permission === "denied";
   return (
-    <div className="mx-3 mt-6 flex flex-wrap items-center gap-3 rounded-[16px] bg-well px-4 py-3">
+    <div className="mx-3 mt-6 flex flex-wrap items-center gap-3 rounded-2xl bg-well px-4 py-3">
       <BellRing className="size-5 text-accent" />
       <p className="flex-1 text-sm text-fg-muted">
         {denied

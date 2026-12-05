@@ -62,7 +62,7 @@ export function CaptureDemo() {
         placeholder="Type anything you need to remember"
         ariaLabel="Try typing a task"
       />
-      <div className="mt-4 min-h-[76px]">
+      <div className="mt-4 min-h-19">
         {result ? (
           <CapturePreview result={result} answers={answers} onAnswer={(id, i) => { setTyped(true); setAnswers((a) => ({ ...a, [id]: i })); }} now={now} />
         ) : null}

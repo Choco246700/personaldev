@@ -6,7 +6,13 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from lifepilot_documents.sealed import DiskStore, MissingFile, S3Store, Storage, store_from_env
+from lifepilot_documents.sealed import (
+    DiskStore,
+    MissingFile,
+    S3Store,
+    Storage,
+    store_from_env,
+)
 from lifepilot_worker import storage_copy
 
 KEY = os.urandom(32)

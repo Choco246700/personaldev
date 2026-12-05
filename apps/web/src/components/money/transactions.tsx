@@ -93,7 +93,7 @@ export function QuickAdd({ currency, month }: { currency: string; month: string 
             value={shownCategory ?? ""}
             disabled={!parsed}
             onChange={(e) => setCategory(e.target.value as MoneyCategory)}
-            className="!h-12 min-w-0 flex-1 sm:!w-48"
+            className="h-12! min-w-0 flex-1 sm:w-48!"
           >
             {parsed ? <CategoryOptions kind={parsed.kind} /> : <option value="">Category</option>}
           </Select>
@@ -264,13 +264,13 @@ function TransactionForm({ t, onDone }: { t: TransactionDTO; onDone: () => void 
           </Select>
         )}
       </Field>
-      <Field label="Note">{(p) => <Textarea {...p} value={note} onChange={(e) => setNote(e.target.value)} className="!min-h-16" maxLength={1000} />}</Field>
+      <Field label="Note">{(p) => <Textarea {...p} value={note} onChange={(e) => setNote(e.target.value)} className="min-h-16!" maxLength={1000} />}</Field>
       {error ? <p className="text-[13px] text-danger" role="alert">{error}</p> : null}
       <div className="flex items-center justify-between gap-2">
         <Button
           type="button"
           variant="ghost"
-          className="!text-danger"
+          className="text-danger!"
           onClick={() => {
             if (window.confirm(`Delete “${t.title}”?`)) del.mutate(t.id, { onSuccess: () => { toast.success("Deleted"); onDone(); } });
           }}

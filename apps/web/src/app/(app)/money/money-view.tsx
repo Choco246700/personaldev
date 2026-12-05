@@ -17,7 +17,7 @@ import { useMounted } from "@/lib/use-mounted";
 
 export function MoneyView() {
   // Months and "today" come from this device's clock.
-  if (!useMounted()) return <div className="veil mx-auto h-[70vh] max-w-[1180px]" aria-busy />;
+  if (!useMounted()) return <div className="veil mx-auto h-[70vh] max-w-295" aria-busy />;
   return <MoneyLive />;
 }
 
@@ -44,7 +44,7 @@ function MoneyLive() {
   const label = format(parseISO(`${month}-01`), month.slice(0, 4) === thisMonth.slice(0, 4) ? "MMMM" : "MMMM yyyy");
 
   return (
-    <div className="mx-auto flex max-w-[1180px] flex-col gap-3">
+    <div className="mx-auto flex max-w-295 flex-col gap-3">
       <section className="veil px-5 pt-6 pb-4 sm:px-8 sm:pt-8" aria-labelledby="money-h">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 id="money-h" className="font-display text-[2rem] leading-none tracking-[-0.02em]">
@@ -122,7 +122,7 @@ function MoneyLive() {
             to start.
           </p>
         ) : (
-          <div className="mt-6 h-72 animate-pulse rounded-[16px] bg-well" />
+          <div className="mt-6 h-72 animate-pulse rounded-2xl bg-well" />
         )}
       </section>
 

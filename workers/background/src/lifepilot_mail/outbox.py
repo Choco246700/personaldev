@@ -16,7 +16,13 @@ import threading
 import psycopg
 from psycopg.rows import dict_row
 
-from .sender import PermanentFailure, SmtpConfig, SmtpSender, TemporaryFailure, build_message
+from .sender import (
+    PermanentFailure,
+    SmtpConfig,
+    SmtpSender,
+    TemporaryFailure,
+    build_message,
+)
 
 log = logging.getLogger("lifepilot.mail")
 
@@ -96,7 +102,7 @@ class MailWorker:
                     )
                 except TemporaryFailure as e:
                     self._retry_later(conn, row, str(e))
-                except Exception as e:  # noqa: BLE001 - a bad row shouldn't stop the batch
+                except Exception as e:  # a bad row shouldn't stop the batch
                     log.exception("mail: couldn't send %s", row["id"])
                     self._retry_later(conn, row, f"Unexpected error: {e}")
                 else:

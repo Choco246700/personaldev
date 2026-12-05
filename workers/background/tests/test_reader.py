@@ -75,7 +75,7 @@ def test_pdf_with_text_uses_it_directly():
 
 
 def test_plain_text_and_broken_files():
-    assert read_document("Due date: 14/12/2026".encode(), "text/plain").text == "Due date: 14/12/2026"
+    assert read_document(b"Due date: 14/12/2026", "text/plain").text == "Due date: 14/12/2026"
     with pytest.raises(UnreadableDocument):
         read_document(b"%PDF-1.4 not really", "application/pdf")
     with pytest.raises(UnreadableDocument):

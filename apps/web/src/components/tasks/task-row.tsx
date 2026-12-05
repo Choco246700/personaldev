@@ -34,7 +34,7 @@ export function TaskRow({ task, areas, hideDue, dense }: { task: TaskDTO; areas?
       )}
       onClick={() => openTask(task.id)}
     >
-      <div className="pt-[1px]">
+      <div className="pt-px">
         <TaskCheck
           checked={done}
           color={area?.color}
@@ -50,7 +50,7 @@ export function TaskRow({ task, areas, hideDue, dense }: { task: TaskDTO; areas?
             openTask(task.id);
           }}
           className={cn(
-            "block max-w-full truncate text-left text-[15px] leading-[22px] outline-none after:absolute after:inset-0 after:rounded-[14px] focus-visible:after:outline-2 focus-visible:after:outline-accent",
+            "block max-w-full truncate text-left text-[15px] leading-5.5 outline-none after:absolute after:inset-0 after:rounded-[14px] focus-visible:after:outline-2 focus-visible:after:outline-accent",
             done && "text-fg-faint line-through decoration-1",
           )}
         >

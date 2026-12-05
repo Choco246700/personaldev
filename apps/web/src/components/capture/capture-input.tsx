@@ -60,14 +60,14 @@ export const CaptureInput = forwardRef<HTMLTextAreaElement, Props>(function Capt
   }
   segments.push(value.slice(cursor));
 
-  const type = size === "lg" ? "text-[22px] leading-[1.45] tracking-[-0.01em]" : "text-[17px] leading-[1.5]";
+  const type = size === "lg" ? "text-[22px] leading-[1.45] tracking-[-0.01em]" : "text-[17px] leading-normal";
 
   return (
     <div className={cn("relative", className)}>
       <div
         ref={layer}
         aria-hidden
-        className={cn("pointer-events-none absolute inset-0 break-words whitespace-pre-wrap text-transparent", type)}
+        className={cn("pointer-events-none absolute inset-0 wrap-break-word whitespace-pre-wrap text-transparent", type)}
       >
         {segments}
         {"​"}

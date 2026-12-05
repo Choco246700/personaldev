@@ -196,7 +196,7 @@ export function EventDialog() {
 
             {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
 
-            <div className="sticky bottom-0 -mx-6 mt-1 flex items-center gap-2 border-t border-line bg-[var(--veil)] px-6 py-4 backdrop-blur-xl">
+            <div className="sticky bottom-0 -mx-6 mt-1 flex items-center gap-2 border-t border-line bg-(--veil) px-6 py-4 backdrop-blur-xl">
               {editingId ? (
                 <Button
                   type="button"

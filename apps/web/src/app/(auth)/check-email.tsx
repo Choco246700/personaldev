@@ -74,7 +74,7 @@ export function CodeEntry({ email, onConfirmed, className }: { email: string; on
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
           disabled={checking}
-          className="h-12 w-full min-w-0 rounded-ctl border border-transparent bg-well px-4 font-mono text-[22px] tracking-[0.42em] text-fg tabular outline-none placeholder:text-fg-faint/50 focus:border-[color-mix(in_oklab,var(--accent)_55%,transparent)] focus:bg-pane focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--accent)_14%,transparent)] aria-[invalid=true]:border-danger/60 disabled:opacity-60"
+          className="h-12 w-full min-w-0 rounded-ctl border border-transparent bg-well px-4 font-mono text-[22px] tracking-[0.42em] text-fg tabular outline-none placeholder:text-fg-faint/50 focus:border-[color-mix(in_oklab,var(--accent)_55%,transparent)] focus:bg-pane focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--accent)_14%,transparent)] aria-invalid:border-danger/60 disabled:opacity-60"
         />
         <Button type="submit" variant="primary" className="h-12 shrink-0" disabled={code.length !== CODE_LENGTH} loading={checking}>
           Confirm
@@ -96,7 +96,7 @@ export function CodeEntry({ email, onConfirmed, className }: { email: string; on
 export function SpamNote() {
   return (
     <div className="mt-5 flex gap-3 rounded-[14px] bg-well px-4 py-3.5 text-sm text-pretty">
-      <MailQuestion className="mt-0.5 size-[18px] shrink-0 text-accent" />
+      <MailQuestion className="mt-0.5 size-4.5 shrink-0 text-accent" />
       <p className="text-fg-muted">
         <span className="font-medium text-fg">Not in your inbox?</span> Check your Spam or Junk folder, and in Gmail the Promotions tab. If it’s there, mark it as “Not spam” so the next emails from LifePilot reach your inbox.
       </p>

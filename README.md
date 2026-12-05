@@ -78,6 +78,8 @@ Set on Vercel: `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL`
 
 ```sh
 pnpm typecheck
+pnpm lint                               # Tailwind classes in their standard form, and ruff on the worker
+pnpm lint:fix                           # rewrites what it can
 pnpm --filter @lifepilot/core test      # parser, planner, sky, recurrence, time zones
 ```
 

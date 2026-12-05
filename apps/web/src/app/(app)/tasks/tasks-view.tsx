@@ -85,7 +85,7 @@ export function TasksView() {
   const count = tasks?.length ?? 0;
 
   return (
-    <div className="veil mx-auto flex min-h-[calc(100dvh-110px)] max-w-[980px] flex-col px-3 pt-6 pb-10 sm:px-6 sm:pt-8">
+    <div className="veil mx-auto flex min-h-[calc(100dvh-110px)] max-w-245 flex-col px-3 pt-6 pb-10 sm:px-6 sm:pt-8">
       <header className="flex flex-wrap items-end justify-between gap-4 px-3">
         <div>
           <h1 className="font-display text-display">{area ? area.name : TASK_VIEW_LABEL[view]}</h1>
@@ -110,7 +110,7 @@ export function TasksView() {
             onClick={() => setParam("view", v)}
             className={cn(
               "h-9 shrink-0 rounded-full px-4 text-[14px] font-medium transition-colors",
-              v === view ? "bg-fg text-[var(--fg-inverse)]" : "text-fg-muted hover:bg-well hover:text-fg",
+              v === view ? "bg-fg text-(--fg-inverse)" : "text-fg-muted hover:bg-well hover:text-fg",
             )}
           >
             {TASK_VIEW_LABEL[v]}
@@ -228,9 +228,9 @@ function InlineAdd({ view, areaId }: { view: TaskView; areaId?: string }) {
   }
 
   return (
-    <div className="mx-0 mt-5 rounded-[18px] bg-well px-4 py-3 transition-shadow focus-within:shadow-[0_0_0_4px_color-mix(in_oklab,var(--accent)_12%,transparent)] sm:mx-3">
+    <div className="mx-0 mt-5 rounded-pane bg-well px-4 py-3 transition-shadow focus-within:shadow-[0_0_0_4px_color-mix(in_oklab,var(--accent)_12%,transparent)] sm:mx-3">
       <div className="flex items-start gap-3">
-        <Plus className="mt-[3px] size-[18px] shrink-0 text-fg-faint" />
+        <Plus className="mt-0.75 size-4.5 shrink-0 text-fg-faint" />
         <CaptureInput
           ref={ref}
           size="md"
@@ -248,7 +248,7 @@ function InlineAdd({ view, areaId }: { view: TaskView; areaId?: string }) {
         />
       </div>
       {result && (result.when || result.tags.length || result.priority || result.recurrence || result.ambiguities.length || result.estimateMinutes) ? (
-        <CapturePreview className="mt-2.5 ml-[30px]" result={result} answers={answers} onAnswer={(id, i) => { setAnswers((a) => ({ ...a, [id]: i })); requestAnimationFrame(() => ref.current?.focus()); }} now={now} kind="task" />
+        <CapturePreview className="mt-2.5 ml-7.5" result={result} answers={answers} onAnswer={(id, i) => { setAnswers((a) => ({ ...a, [id]: i })); requestAnimationFrame(() => ref.current?.focus()); }} now={now} kind="task" />
       ) : null}
     </div>
   );

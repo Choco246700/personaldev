@@ -100,7 +100,7 @@ export function PlanDialog({
                         }
                         className="flex w-full items-start gap-4 rounded-[14px] px-2 py-2.5 text-left transition-colors hover:bg-well"
                       >
-                        <span className="w-[86px] shrink-0 pt-0.5 text-[13px] text-fg-muted tabular">
+                        <span className="w-21.5 shrink-0 pt-0.5 text-[13px] text-fg-muted tabular">
                           {t(b.start)}–{t(b.end)}
                         </span>
                         <span className={cn("min-w-0 flex-1", !on && "opacity-45")}>

@@ -26,13 +26,13 @@ class Inbox:
         self.messages: list = []
         self.reject = reject
 
-    async def handle_RCPT(self, server, session, envelope, address, rcpt_options):  # noqa: N802
+    async def handle_RCPT(self, server, session, envelope, address, rcpt_options):
         if self.reject and address.endswith(self.reject):
             return "550 5.1.1 No such user here"
         envelope.rcpt_tos.append(address)
         return "250 OK"
 
-    async def handle_DATA(self, server, session, envelope):  # noqa: N802
+    async def handle_DATA(self, server, session, envelope):
         self.messages.append(message_from_bytes(envelope.content, policy=policy.default))
         return "250 OK"
 
@@ -171,4 +171,4 @@ def test_dev_mailbox_saves_messages(tmp_path):
     finally:
         c.stop()
     assert len(list(tmp_path.glob("*-confirm-your-email.eml"))) == 1
-    assert list(tmp_path.glob("*.html"))[0].read_text() == "<b>hi</b>\n"
+    assert next(iter(tmp_path.glob("*.html"))).read_text() == "<b>hi</b>\n"

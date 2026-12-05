@@ -39,11 +39,11 @@ export function NotesView() {
     save.mutate({ body: { title: "", body: "" } }, { onSuccess: (n) => select(n.id) });
 
   return (
-    <div className="veil flex h-[calc(100dvh-110px)] min-h-[520px] overflow-hidden">
+    <div className="veil flex h-[calc(100dvh-110px)] min-h-130 overflow-hidden">
       <aside className={cn("flex w-full flex-col border-line md:w-[320px] md:border-r", selectedId && "max-md:hidden")}>
         <div className="flex items-center justify-between px-5 pt-6 pb-3">
           <h1 className="font-display text-[2rem] leading-none tracking-[-0.02em]">{archived ? "Archive" : "Notes"}</h1>
-          <IconButton label="New note" variant="primary" size="sm" className="!rounded-full" onClick={create} loading={save.isPending}>
+          <IconButton label="New note" variant="primary" size="sm" className="rounded-full!" onClick={create} loading={save.isPending}>
             <Plus className="size-4" />
           </IconButton>
         </div>

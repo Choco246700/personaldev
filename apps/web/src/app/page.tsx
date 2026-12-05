@@ -66,8 +66,8 @@ export default async function Home() {
         // Escaped so the data can never close the script tag early.
         dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA).replace(/</g, "\\u003c") }}
       />
-      <header className="sticky top-3 z-40 mx-auto mt-3 flex max-w-[1200px] items-center gap-2 px-3">
-        <div className="veil flex h-14 w-full items-center gap-2 !rounded-full pr-2 pl-5">
+      <header className="sticky top-3 z-40 mx-auto mt-3 flex max-w-300 items-center gap-2 px-3">
+        <div className="veil flex h-14 w-full items-center gap-2 rounded-full! pr-2 pl-5">
           <Logo />
           <nav className="ml-8 hidden items-center gap-1 text-[14.5px] text-fg-muted md:flex" aria-label="Page">
             <a href="#capture" className="rounded-full px-3 py-1.5 hover:bg-well hover:text-fg">Capture</a>
@@ -96,7 +96,7 @@ export default async function Home() {
 
       <main id="main" className="on-sky">
         {/* Hero: the sky is the product */}
-        <section className="mx-auto flex min-h-[calc(100svh-80px)] max-w-[1200px] flex-col px-5 pt-[7vh] pb-6 sm:px-8">
+        <section className="mx-auto flex min-h-[calc(100svh-80px)] max-w-300 flex-col px-5 pt-[7vh] pb-6 sm:px-8">
           <p className="mb-5 text-[13px] font-semibold tracking-[0.14em] text-fg-muted uppercase">LifePilot · personal organizer</p>
           <h1 className="max-w-[15ch] font-display text-display-xl text-balance">Know what today asks of you.</h1>
           <div className="mt-7 flex flex-col gap-7">
@@ -122,7 +122,7 @@ export default async function Home() {
         </section>
 
         {/* Capture */}
-        <section id="capture" className="mx-auto grid max-w-[1200px] scroll-mt-24 grid-cols-1 items-center gap-10 px-5 py-24 sm:px-8 lg:grid-cols-[5fr_7fr] lg:gap-16">
+        <section id="capture" className="mx-auto grid max-w-300 scroll-mt-24 grid-cols-1 items-center gap-10 px-5 py-24 sm:px-8 lg:grid-cols-[5fr_7fr] lg:gap-16">
           <div>
             <h2 className="font-display text-display-lg text-balance">Say it the way you’d say it.</h2>
             <p className="mt-5 max-w-[44ch] text-[17px] leading-relaxed text-pretty text-fg-muted">
@@ -135,7 +135,7 @@ export default async function Home() {
         </section>
 
         {/* Plan */}
-        <section id="plan" className="mx-auto grid max-w-[1200px] scroll-mt-24 grid-cols-1 items-center gap-10 px-5 py-24 sm:px-8 lg:grid-cols-[7fr_5fr] lg:gap-16">
+        <section id="plan" className="mx-auto grid max-w-300 scroll-mt-24 grid-cols-1 items-center gap-10 px-5 py-24 sm:px-8 lg:grid-cols-[7fr_5fr] lg:gap-16">
           <div className="order-2 lg:order-1">
             <PlanDemo />
           </div>
@@ -150,7 +150,7 @@ export default async function Home() {
         </section>
 
         {/* One place, four questions */}
-        <section className="mx-auto max-w-[1200px] px-5 py-24 sm:px-8">
+        <section className="mx-auto max-w-300 px-5 py-24 sm:px-8">
           <div className="veil grid grid-cols-1 gap-x-16 gap-y-10 px-6 py-12 sm:px-12 sm:py-16 lg:grid-cols-[4fr_8fr]">
             <h2 className="font-display text-display text-balance">Open it in the morning. Four answers are waiting.</h2>
             <dl className="grid grid-cols-1 gap-x-12 gap-y-9 sm:grid-cols-2">
@@ -165,7 +165,7 @@ export default async function Home() {
         </section>
 
         {/* Everything it holds */}
-        <section id="features" className="mx-auto max-w-[1200px] scroll-mt-24 px-5 py-24 sm:px-8">
+        <section id="features" className="mx-auto max-w-300 scroll-mt-24 px-5 py-24 sm:px-8">
           <h2 className="max-w-[20ch] font-display text-display-lg text-balance">One organizer for the whole of your life.</h2>
           <p className="mt-5 max-w-[52ch] text-[17px] leading-relaxed text-pretty text-fg-muted">
             LifePilot replaces the to-do app, the planner, the sticky notes and the folder of papers. It’s free, and it works in any browser,
@@ -182,7 +182,7 @@ export default async function Home() {
         </section>
 
         {/* Privacy */}
-        <section id="privacy" className="mx-auto max-w-[1200px] scroll-mt-24 px-5 py-24 sm:px-8">
+        <section id="privacy" className="mx-auto max-w-300 scroll-mt-24 px-5 py-24 sm:px-8">
           <h2 className="max-w-[18ch] font-display text-display-lg text-balance">The details of your life stay yours.</h2>
           <div className="mt-12 grid grid-cols-1 gap-x-12 gap-y-10 border-t border-line pt-10 sm:grid-cols-2 lg:grid-cols-4">
             {PROMISES.map((p) => (
@@ -199,7 +199,7 @@ export default async function Home() {
         </section>
 
         {/* Next */}
-        <section className="mx-auto max-w-[1200px] px-5 pt-10 pb-24 sm:px-8">
+        <section className="mx-auto max-w-300 px-5 pt-10 pb-24 sm:px-8">
           <div className="veil flex flex-col gap-10 px-6 py-14 sm:px-12 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-[40ch]">
               <h2 className="font-display text-display text-balance">Take the rest of today off your mind.</h2>
@@ -217,7 +217,7 @@ export default async function Home() {
         </section>
       </main>
 
-      <footer className="on-sky mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-5 pb-10 text-[13px] text-fg-muted sm:px-8">
+      <footer className="on-sky mx-auto flex max-w-300 flex-wrap items-center justify-between gap-4 px-5 pb-10 text-[13px] text-fg-muted sm:px-8">
         <Logo />
         <p>Made for people with full lives. © 2026 LifePilot</p>
       </footer>

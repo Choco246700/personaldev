@@ -27,7 +27,7 @@ def main() -> None:
     destination = store_from_env({**os.environ, "STORAGE_DRIVER": "s3"})
 
     copied = skipped = 0
-    for key in source.keys():
+    for key in source.stored_keys():
         size = source.size(key)
         if destination.size(key) == size:
             skipped += 1

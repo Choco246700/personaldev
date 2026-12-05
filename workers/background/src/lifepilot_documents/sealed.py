@@ -66,7 +66,7 @@ class DiskStore:
     def delete(self, key: str) -> None:
         (self.root / key).unlink(missing_ok=True)
 
-    def keys(self):
+    def stored_keys(self):
         """Every stored key (for copying to another store)."""
         for path in sorted(self.root.rglob("*")):
             if path.is_file() and not path.name.endswith(".tmp"):

@@ -37,7 +37,7 @@ export function Paper({ doc, className, children }: { doc: DocumentDTO; classNam
   return (
     <div
       className={cn(
-        "relative aspect-[3/4] overflow-hidden rounded-[10px] bg-[#FBFAF7] text-[#1B2240] shadow-[0_1px_0_rgb(255_255_255/0.6)_inset,0_1px_2px_rgb(10_20_60/0.12),0_12px_28px_-14px_rgb(10_20_60/0.45)] ring-1 ring-[rgb(10_20_60/0.07)] night:brightness-[0.88]",
+        "relative aspect-3/4 overflow-hidden rounded-[10px] bg-[#FBFAF7] text-[#1B2240] shadow-[0_1px_0_rgb(255_255_255/0.6)_inset,0_1px_2px_rgb(10_20_60/0.12),0_12px_28px_-14px_rgb(10_20_60/0.45)] ring-1 ring-[rgb(10_20_60/0.07)] night:brightness-[0.88]",
         className,
       )}
     >
@@ -55,7 +55,7 @@ export function Paper({ doc, className, children }: { doc: DocumentDTO; classNam
         <div className="flex size-full flex-col justify-between p-[9%]">
           <div className="flex flex-col gap-[7%]" aria-hidden>
             {[86, 64, 92, 48, 78, 70].map((w, i) => (
-              <span key={i} className="h-[3px] rounded-full bg-[#1B2240]/10" style={{ width: `${w}%` }} />
+              <span key={i} className="h-0.75 rounded-full bg-[#1B2240]/10" style={{ width: `${w}%` }} />
             ))}
           </div>
           <div className="flex items-end justify-between text-[#1B2240]/45">

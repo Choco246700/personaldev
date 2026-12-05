@@ -66,7 +66,7 @@ export function AuthSky({ sky }: { sky: Sky }) {
     <div ref={box} className="pointer-events-none absolute inset-0 overflow-hidden [--px:0] [--py:0]">
       {/* Clouds, two depths. */}
       <div
-        className="absolute inset-0 transition-opacity duration-[1600ms] [mask-image:linear-gradient(to_right,transparent,black_22%,black_80%,transparent)]"
+        className="absolute inset-0 transition-opacity duration-1600 mask-[linear-gradient(to_right,transparent,black_22%,black_80%,transparent)]"
         style={{ opacity: cloudOpacity }}
       >
         <Layer depth={7}>
@@ -191,7 +191,7 @@ function Sun({ low }: { low: boolean }) {
   return (
     <div className="relative grid size-14 place-items-center">
       <div
-        className="absolute size-[300px] rounded-full opacity-60 transition-[background] duration-[1600ms]"
+        className="absolute size-75 rounded-full opacity-60 transition-[background] duration-1600"
         style={{ background: `radial-gradient(closest-side, color-mix(in oklab, ${edge} 55%, transparent), transparent)` }}
       />
       <div
@@ -214,7 +214,7 @@ function Moon({ phase }: { phase: number }) {
   const lit = `M0,${-r} ${limb} A${rx.toFixed(2)},${r} 0 0 ${bulgesRight ? 0 : 1} 0,${-r}Z`;
   return (
     <div className="relative grid size-14 place-items-center">
-      <div className="absolute size-[260px] rounded-full bg-[radial-gradient(closest-side,rgb(200_210_255/0.18),transparent)]" />
+      <div className="absolute size-65 rounded-full bg-[radial-gradient(closest-side,rgb(200_210_255/0.18),transparent)]" />
       <svg width={56} height={56} viewBox="-28 -28 56 56" className="drop-shadow-[0_0_18px_rgb(220_228_255/0.45)]">
         <defs>
           <radialGradient id="moon-lit" cx="40%" cy="38%" r="70%">
@@ -265,7 +265,7 @@ function ShootingStars() {
   if (!star) return null;
   return (
     <div key={star.key} className="absolute" style={{ left: `${star.x}%`, top: `${star.y}%`, transform: `rotate(${star.angle}deg)` }}>
-      <div className="h-[1.5px] w-[130px] animate-[meteor_1.1s_ease-out_both] rounded-full bg-[linear-gradient(to_left,white,transparent)]" />
+      <div className="h-[1.5px] w-32.5 animate-[meteor_1.1s_ease-out_both] rounded-full bg-[linear-gradient(to_left,white,transparent)]" />
     </div>
   );
 }

@@ -15,6 +15,7 @@ import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
+from typing import Self
 
 
 class PermanentFailure(Exception):
@@ -71,7 +72,7 @@ def build_message(cfg: SmtpConfig, *, to: str, subject: str, text: str | None, h
 
 
 # Some servers answer a sending limit with a 5xx code ("550 5.4.5 Daily sending quota exceeded").
-_LIMIT = re.compile(r"quota|limit|rate|too many|try again", re.I)
+_LIMIT = re.compile(r"quota|limit|rate|too many|try again", re.IGNORECASE)
 
 
 def _classify(code: int, message: str) -> Exception:
@@ -87,7 +88,7 @@ class SmtpSender:
         self.cfg = cfg
         self.conn: smtplib.SMTP | None = None
 
-    def __enter__(self) -> SmtpSender:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:
