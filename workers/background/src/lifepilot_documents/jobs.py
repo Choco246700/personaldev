@@ -85,6 +85,22 @@ class DocumentWorker:
                 for _ in conn.notifies(timeout=POLL_SECONDS, stop_after=1):
                     pass
 
+    def drain(self, time_limit: float) -> int:
+        """
+        Reads what's waiting, then returns how many documents it handled. For
+        hosting without a long-running worker, where a scheduled job calls this
+        now and then. Stops starting new documents once `time_limit` seconds
+        have passed; whatever is left waits for the next run.
+        """
+        deadline = time.monotonic() + time_limit
+        handled = 0
+        with psycopg.connect(self.dsn, autocommit=True, row_factory=dict_row) as conn:
+            self.publish_languages(conn)
+            conn.execute(ABANDON)
+            while not self.stopping and time.monotonic() < deadline and self.process_one(conn):
+                handled += 1
+        return handled
+
     def process_one(self, conn: psycopg.Connection) -> bool:
         job = conn.execute(CLAIM).fetchone()
         if not job:

@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:net";
-import { emailOutbox, workerStatus } from "@lifepilot/db";
+import { documents, emailOutbox, user, workerStatus } from "@lifepilot/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/server/db";
@@ -157,6 +157,23 @@ describe("the tick", () => {
     expect(received).toHaveLength(1);
     const [ran] = await db.select().from(workerStatus).where(eq(workerStatus.key, "tick"));
     expect(Date.now() - ran!.updatedAt.getTime()).toBeLessThan(10_000);
+  });
+
+  it("says how many documents are waiting to be read", async () => {
+    process.env.WORKER_SECRET = "tick-secret-for-tests";
+    const who = "tick-doc-user";
+    await db.delete(user).where(eq(user.id, who));
+    await db.insert(user).values({ id: who, name: "Tick", email: "tick-doc@lifepilot.app" });
+    const waiting = async () => ((await (await call("tick-secret-for-tests")).json()) as { documentsWaiting: number }).documentsWaiting;
+    try {
+      const before = await waiting();
+      const doc = { userId: who, title: "Lease", fileName: "lease.pdf", mimeType: "application/pdf", sizeBytes: 1, sha256: "x", storageKey: `${who}/a` };
+      await db.insert(documents).values([doc, { ...doc, sha256: "y", storageKey: `${who}/b`, status: "ready" as const }]);
+      // The queued one counts; the one already read doesn't.
+      expect(await waiting()).toBe(before + 1);
+    } finally {
+      await db.delete(user).where(eq(user.id, who));
+    }
   });
 
   it("refuses a wrong secret", async () => {

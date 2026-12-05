@@ -22,6 +22,7 @@ dev = [
 lifepilot-worker = "lifepilot_worker.main:main"
 lifepilot-mailbox = "lifepilot_worker.mailbox:main"
 lifepilot-storage-copy = "lifepilot_worker.storage_copy:main"
+lifepilot-read-documents = "lifepilot_worker.read_waiting:main"
 
 [build-system]
 requires = ["hatchling"]

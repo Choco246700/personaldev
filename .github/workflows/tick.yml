@@ -1,12 +1,19 @@
-# The clock for hosting without a background worker (such as Vercel): every
+# The clock for hosting without a background worker (such as Vercel). Every
 # 5 minutes it asks LifePilot to fire reminders nobody saw in the app, email
-# them, and send any email still waiting. See apps/web/src/app/api/internal/tick.
+# them, and send any email still waiting. When the app says documents are
+# waiting to be read, a second job reads them (OCR, dates, previews) with the
+# Python worker, then stops. See apps/web/src/app/api/internal/tick.
 #
-# Needs two repository secrets (Settings → Secrets and variables → Actions):
+# Repository secrets (Settings → Secrets and variables → Actions):
 #   LIFEPILOT_URL   the app's address, like https://example.vercel.app
 #   WORKER_SECRET   the same value as the app's WORKER_SECRET
-# Until both are set, the job fails, so a missing secret shows as a red ✗.
+#   WORKER_ENV      settings for reading documents, one NAME=value per line:
+#                   DATABASE_URL (the direct, unpooled address), DOCUMENTS_KEY,
+#                   STORAGE_DRIVER and the S3_ settings
+# Optional repository variable OCR_LANGUAGES: extra Tesseract languages to
+# install, as codes separated by spaces ("fra deu"). English is always there.
 #
+# The logs of a public repository are public: the jobs print counts only.
 # GitHub may run scheduled jobs a few minutes late, and pauses them after 60
 # days without any activity in the repository.
 name: Reminder tick
@@ -18,16 +25,18 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: tick
-  cancel-in-progress: false
-
 jobs:
   tick:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    concurrency:
+      group: tick
+      cancel-in-progress: false
+    outputs:
+      documents: ${{ steps.tick.outputs.documents }}
     steps:
       - name: Ask LifePilot to fire due reminders and send waiting email
+        id: tick
         env:
           LIFEPILOT_URL: ${{ secrets.LIFEPILOT_URL }}
           WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
@@ -36,8 +45,59 @@ jobs:
             echo "::error::LIFEPILOT_URL or WORKER_SECRET isn't set. Add both under Settings → Secrets and variables → Actions → Repository secrets."
             exit 1
           fi
-          curl --fail-with-body --silent --show-error --max-time 90 \
+          body=$(curl --fail-with-body --silent --show-error --max-time 90 \
             -X POST "${LIFEPILOT_URL%/}/api/internal/tick" \
             -H "Authorization: Bearer $WORKER_SECRET" \
-            -H "User-Agent: lifepilot-github-tick"
-          echo
+            -H "User-Agent: lifepilot-github-tick")
+          echo "$body"
+          echo "documents=$(jq -r '.documentsWaiting // 0' <<<"$body")" >> "$GITHUB_OUTPUT"
+
+  read-documents:
+    needs: tick
+    if: needs.tick.outputs.documents != '' && needs.tick.outputs.documents != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    # One reader at a time; reminders keep ticking while it works.
+    concurrency:
+      group: read-documents
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Check the settings are there
+        env:
+          WORKER_ENV: ${{ secrets.WORKER_ENV }}
+        run: |
+          if [ -z "$WORKER_ENV" ]; then
+            echo "::error::Documents are waiting, but the WORKER_ENV secret isn't set. See the top of .github/workflows/tick.yml."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Install Tesseract (OCR)
+        env:
+          OCR_LANGUAGES: ${{ vars.OCR_LANGUAGES }}
+        run: |
+          packages="tesseract-ocr"
+          for code in $OCR_LANGUAGES; do packages="$packages tesseract-ocr-$code"; done
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $packages > /dev/null
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: workers/background/uv.lock
+
+      - name: Read the waiting documents
+        working-directory: workers/background
+        env:
+          WORKER_ENV: ${{ secrets.WORKER_ENV }}
+          OCR_LANGUAGES: ${{ vars.OCR_LANGUAGES }}
+        run: |
+          umask 077
+          printf '%s\n' "$WORKER_ENV" > "$RUNNER_TEMP/worker.env"
+          # Reads with English plus any extra languages installed above, unless a person chose others.
+          export OCR_LANGS="$(echo "eng $OCR_LANGUAGES" | xargs | tr ' ' '+')"
+          uv run --frozen --env-file "$RUNNER_TEMP/worker.env" lifepilot-read-documents
+          rm -f "$RUNNER_TEMP/worker.env"

@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
-import { workerStatus } from "@lifepilot/db";
+import { documents, workerStatus } from "@lifepilot/db";
+import { and, lt, or, sql, eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { deliverQueued } from "@/server/email/deliver";
 import { fireAndEmailDueReminders, pruneOutbox } from "@/server/services/reminder-mail";
@@ -14,6 +15,9 @@ export const maxDuration = 60;
  * Called every 30 seconds by the background worker where one runs, and by a
  * scheduled GitHub Actions job (.github/workflows/tick.yml) on hosting
  * without one. Not for browsers; it needs the shared WORKER_SECRET.
+ *
+ * Answers with how many documents are waiting to be read, so that job can
+ * start the document reader only when there's something to read.
  */
 export async function POST(req: Request) {
   const secret = process.env.WORKER_SECRET;
@@ -31,5 +35,20 @@ export async function POST(req: Request) {
     .values({ key: "tick", value: {} })
     .onConflictDoUpdate({ target: workerStatus.key, set: { updatedAt: new Date() } });
   if (Math.random() < 0.01) await pruneOutbox();
-  return Response.json({ ...result, sent }, { headers: { "Cache-Control": "no-store" } });
+  const documentsWaiting = await waitingDocuments();
+  return Response.json({ ...result, sent, documentsWaiting }, { headers: { "Cache-Control": "no-store" } });
+}
+
+/** Documents the reader would pick up now: the same rule as its claim (workers/background, lifepilot_documents/jobs.py). */
+async function waitingDocuments() {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)`.mapWith(Number) })
+    .from(documents)
+    .where(
+      and(
+        lt(documents.attempts, 3),
+        or(eq(documents.status, "queued"), and(eq(documents.status, "processing"), lt(documents.lockedAt, sql`now() - interval '10 minutes'`))),
+      ),
+    );
+  return row?.n ?? 0;
 }
