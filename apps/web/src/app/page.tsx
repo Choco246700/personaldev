@@ -66,7 +66,7 @@ export default async function Home() {
         // Escaped so the data can never close the script tag early.
         dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA).replace(/</g, "\\u003c") }}
       />
-      <header className="sticky top-3 z-40 mx-auto mt-3 flex max-w-300 items-center gap-2 px-3">
+      <header className="sticky top-[calc(env(safe-area-inset-top)+0.75rem)] z-40 mx-auto mt-3 flex max-w-300 items-center gap-2 px-3">
         <div className="veil flex h-14 w-full items-center gap-2 rounded-full! pr-2 pl-5">
           <Logo />
           <nav className="ml-8 hidden items-center gap-1 text-[14.5px] text-fg-muted md:flex" aria-label="Page">

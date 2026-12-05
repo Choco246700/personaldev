@@ -79,13 +79,24 @@ export function Kbd({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function Switch({ checked, onCheckedChange, label }: { checked: boolean; onCheckedChange: (v: boolean) => void; label: string }) {
+export function Switch({
+  checked,
+  onCheckedChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onCheckedChange: (v: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
   return (
     <S.Root
       checked={checked}
       onCheckedChange={onCheckedChange}
       aria-label={label}
-      className="relative h-6 w-10 shrink-0 rounded-full bg-line-strong transition-colors data-[state=checked]:bg-accent"
+      disabled={disabled}
+      className="relative h-6 w-10 shrink-0 rounded-full bg-line-strong transition-colors disabled:opacity-50 data-[state=checked]:bg-accent"
     >
       <S.Thumb className="block size-5 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform duration-200 data-[state=checked]:translate-x-4.5" />
     </S.Root>

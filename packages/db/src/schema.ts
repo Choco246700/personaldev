@@ -511,6 +511,27 @@ export const emailOutbox = pgTable(
   (t) => [index().on(t.status, t.notBefore), index().on(t.userId)],
 );
 
+/**
+ * A phone or browser that asked for reminders as push notifications. The
+ * endpoint is the address its push service gave it; one device belongs to
+ * whoever turned notifications on there last.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owner(),
+    endpoint: text().notNull().unique(),
+    p256dh: text().notNull(),
+    auth: text().notNull(),
+    /** Like "Chrome on Android", to tell devices apart. */
+    device: text(),
+    createdAt: ts().notNull().defaultNow(),
+    lastSuccessAt: ts(),
+  },
+  (t) => [index().on(t.userId)],
+);
+
 export const preferences = pgTable("preferences", {
   userId: text()
     .primaryKey()

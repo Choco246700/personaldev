@@ -5,7 +5,7 @@ import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { reminderEmail } from "@/server/email/templates";
 import { updatePreferences } from "@/server/services/preferences";
-import { fireAndEmailDueReminders } from "@/server/services/reminder-mail";
+import { fireAndSendDueReminders } from "@/server/services/reminder-mail";
 import { createReminder } from "@/server/services/reminders";
 
 const V = "mail-verified";
@@ -29,7 +29,7 @@ afterAll(async () => {
 describe("reminder emails", () => {
   it("fires reminders nobody saw and emails confirmed addresses", async () => {
     const r = await createReminder(V, { title: "Call mum", remindAt: ago(5) });
-    const res = await fireAndEmailDueReminders();
+    const res = await fireAndSendDueReminders();
     expect(res.fired).toBeGreaterThanOrEqual(1);
     const [fired] = await db.select().from(reminders).where(eq(reminders.id, r.id));
     expect(fired!.status).toBe("fired");
@@ -40,14 +40,14 @@ describe("reminder emails", () => {
 
   it("leaves reminders an open tab may still show", async () => {
     await createReminder(V, { title: "Just due", remindAt: ago(0.5) });
-    await fireAndEmailDueReminders();
+    await fireAndSendDueReminders();
     expect(await outbox(V)).toHaveLength(0);
   });
 
   it("puts several due reminders in one email", async () => {
     await createReminder(V, { title: "Water plants", remindAt: ago(10) });
     await createReminder(V, { title: "Pay ECG bill", remindAt: ago(6) });
-    await fireAndEmailDueReminders();
+    await fireAndSendDueReminders();
     const mails = await outbox(V);
     expect(mails).toHaveLength(1);
     expect(mails[0]!.subject).toBe("2 reminders: Water plants and 1 more");
@@ -57,7 +57,7 @@ describe("reminder emails", () => {
     await createReminder(U, { title: "Unverified", remindAt: ago(5) });
     await updatePreferences(V, { emailReminders: false });
     await createReminder(V, { title: "Opted out", remindAt: ago(5) });
-    const res = await fireAndEmailDueReminders();
+    const res = await fireAndSendDueReminders();
     expect(res.fired).toBeGreaterThanOrEqual(2);
     expect(await outbox(U)).toHaveLength(0);
     expect(await outbox(V)).toHaveLength(0);
@@ -69,7 +69,7 @@ describe("reminder emails", () => {
     const end = new Date(Date.now() + 60 * 60_000);
     await updatePreferences(V, { quietStart: hhmm(new Date(Date.now() - 60 * 60_000)), quietEnd: hhmm(end) });
     await createReminder(V, { title: "Late thought", remindAt: ago(5) });
-    await fireAndEmailDueReminders();
+    await fireAndSendDueReminders();
     const [mail] = await outbox(V);
     expect(Math.abs(mail!.notBefore.getTime() - end.getTime())).toBeLessThan(60_000);
   });

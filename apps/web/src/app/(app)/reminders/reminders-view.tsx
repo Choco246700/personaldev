@@ -7,6 +7,7 @@ import { addDays, format, isSameDay, startOfDay } from "date-fns";
 import { Bell, BellRing, Check, Clock, MoreHorizontal, Plus, Repeat, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useDeviceNotifications } from "@/components/notifications/use-device-notifications";
 import { useUI } from "@/components/shell/ui-context";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -124,7 +125,7 @@ function ReminderRow({ r, attention, onEdit }: { r: ReminderDTO; attention?: boo
   };
 
   return (
-    <li className={cn("group flex items-center gap-3 rounded-[14px] px-3 py-2.5", attention ? "bg-sun/12" : "hover:bg-well")}>
+    <li className={cn("group flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] px-3 py-2.5 sm:flex-nowrap", attention ? "bg-sun/12" : "hover:bg-well")}>
       <span className="w-16 shrink-0 text-[13px] text-fg-muted tabular">{attention ? format(at, "H:mm") : timeLabel(at)}</span>
       <button type="button" onClick={r.taskId ? () => openTask(r.taskId!) : onEdit} className="min-w-0 flex-1 text-left">
         <span className="block truncate text-[15px]">{r.title}</span>
@@ -142,7 +143,8 @@ function ReminderRow({ r, attention, onEdit }: { r: ReminderDTO; attention?: boo
         </span>
       </button>
       {attention ? (
-        <div className="flex items-center gap-1">
+        // On a phone the buttons go under the title, so the title isn't squeezed to a word.
+        <div className="flex basis-full items-center gap-1 pl-19 sm:basis-auto sm:pl-0">
           <Button size="sm" variant="primary" onClick={() => act.mutate({ id: r.id, action: "done" })}>Done</Button>
           <Menu>
             <MenuTrigger asChild>
@@ -182,22 +184,38 @@ function ReminderRow({ r, attention, onEdit }: { r: ReminderDTO; attention?: boo
   );
 }
 
+/** Offers notifications on this device until they're on (or the device can't have them). */
 function NotificationPrompt() {
   const { data: prefs } = usePreferences();
   const update = useUpdatePreferences();
   const mounted = useMounted();
-  if (!mounted || typeof Notification === "undefined" || !prefs) return null;
-  if (prefs.browserNotifications && Notification.permission === "granted") return null;
-  const denied = Notification.permission === "denied";
-  return (
-    <div className="mx-3 mt-6 flex flex-wrap items-center gap-3 rounded-2xl bg-well px-4 py-3">
-      <BellRing className="size-5 text-accent" />
-      <p className="flex-1 text-sm text-fg-muted">
-        {denied
-          ? "Browser notifications are blocked for this site. Allow them in your browser's site settings to get reminders while you're in another tab."
-          : "Get reminders as browser notifications while LifePilot is open in any tab. Quiet hours are respected."}
-      </p>
-      {!denied ? (
+  const device = useDeviceNotifications();
+  if (!mounted || !prefs || !device.loaded) return null;
+
+  let text: string;
+  let action: React.ReactNode = null;
+  if (device.configured) {
+    if (device.state === "on" || device.state === "unsupported") return null;
+    text =
+      device.state === "needs-install"
+        ? "To get reminders on this iPhone even when LifePilot is closed, add it to your Home Screen: tap Share, then “Add to Home Screen”. Turn notifications on from there."
+        : device.state === "denied"
+          ? "Notifications are blocked for LifePilot here. Allow them in your browser’s site settings (on a phone: Settings → Notifications) to get reminders when LifePilot is closed."
+          : "Get reminders on this device even when LifePilot is closed. Quiet hours are respected.";
+    if (device.state === "off")
+      action = (
+        <Button size="sm" variant="primary" loading={device.busy} onClick={() => void device.turnOn()}>
+          Turn on
+        </Button>
+      );
+  } else {
+    if (typeof Notification === "undefined" || (prefs.browserNotifications && Notification.permission === "granted")) return null;
+    const denied = Notification.permission === "denied";
+    text = denied
+      ? "Browser notifications are blocked for this site. Allow them in your browser's site settings to get reminders while you're in another tab."
+      : "Get reminders as browser notifications while LifePilot is open in any tab. Quiet hours are respected.";
+    if (!denied)
+      action = (
         <Button
           size="sm"
           variant="primary"
@@ -211,7 +229,13 @@ function NotificationPrompt() {
         >
           Turn on
         </Button>
-      ) : null}
+      );
+  }
+  return (
+    <div className="mx-3 mt-6 flex flex-wrap items-center gap-3 rounded-2xl bg-well px-4 py-3">
+      <BellRing className="size-5 text-accent" />
+      <p className="flex-1 text-sm text-fg-muted">{text}</p>
+      {action}
     </div>
   );
 }

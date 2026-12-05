@@ -133,6 +133,18 @@
     @apply font-sans text-fg;
     min-height: 100dvh;
     background: var(--sky-zenith);
+    /* Opened from an iPhone's Home Screen, LifePilot runs under the status bar (see appleWebApp in layout.tsx). Elsewhere this is 0. */
+    padding-top: env(safe-area-inset-top);
+  }
+  /* The strip behind the status bar, in the sky's own colour, so scrolled content doesn't run under the clock. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    height: env(safe-area-inset-top);
+    background: var(--sky-zenith);
+    z-index: 60;
+    pointer-events: none;
   }
   ::selection {
     background: color-mix(in oklab, var(--color-flight) 30%, transparent);

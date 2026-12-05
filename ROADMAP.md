@@ -46,9 +46,9 @@ Let a task in a shared area be assigned to someone ("Kofi: buy gas"). Assigned t
 
 Two people editing the same shared note at once are now warned and asked which version to keep. A step further is editing together live, with each person's changes merged as they type (a CRDT library such as Yjs). Only worth it if households often edit the same note at the same time.
 
-## Mobile app and notifications
+## Mobile app
 
-An Expo app for Android and iPhone sharing the logic in `packages/core`, with phone push notifications for reminders, offline capture, and (on Android) the mobile money SMS reading above.
+LifePilot already installs on phones as a web app, with push notifications for reminders and an offline page. Still to come: capturing and ticking things off without a connection (saved on the phone and sent when it's back), and a native Expo app for Android and iPhone sharing the logic in `packages/core`, needed for the mobile money SMS reading above.
 
 ## Running it for real
 

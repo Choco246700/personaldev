@@ -40,6 +40,7 @@ export const keys = {
   status: ["status"] as const,
   preferences: ["preferences"] as const,
   gettingStarted: ["getting-started"] as const,
+  push: ["push"] as const,
   plan: ["plan"] as const,
   search: (q: string) => ["search", q] as const,
   documents: ["documents"] as const,
@@ -377,6 +378,13 @@ export function useUpdatePreferences() {
 }
 
 /** First steps taken, for the getting-started list. Read fresh each time Today shows it. */
+export type PushSetupDTO = { publicKey: string | null; devices: { id: string; device: string | null; endpoint: string; createdAt: string }[] };
+
+/** Whether this server can send push notifications, and the account's devices that get them. */
+export function usePushSetup() {
+  return useQuery({ queryKey: keys.push, queryFn: () => api<PushSetupDTO>("/push"), staleTime: 5 * 60_000 });
+}
+
 export function useGettingStarted(enabled = true) {
   return useQuery({
     queryKey: keys.gettingStarted,

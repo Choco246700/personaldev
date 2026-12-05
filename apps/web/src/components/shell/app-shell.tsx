@@ -273,7 +273,7 @@ function TopBar({ user }: { user: ShellUser }) {
   const waiting = reminders?.active.filter((r) => r.status === "fired") ?? [];
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-2 px-3 md:static md:mb-3 md:h-14 md:px-0">
+    <header className="sticky top-[env(safe-area-inset-top)] z-30 flex h-16 items-center gap-2 px-3 md:static md:mb-3 md:h-14 md:px-0">
       <Link href="/today" className="md:hidden" aria-label="Today">
         <LogoMark className="size-8" />
       </Link>

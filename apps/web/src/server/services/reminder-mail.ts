@@ -6,6 +6,7 @@ import { db } from "../db";
 import { appUrl, enqueueEmail } from "../email/outbox";
 import { reminderEmail, type ReminderLine } from "../email/templates";
 import { getPreferences } from "./preferences";
+import { sendPush } from "./push";
 import { fireDueReminders, type ReminderRow } from "./reminders";
 
 /**
@@ -15,12 +16,17 @@ import { fireDueReminders, type ReminderRow } from "./reminders";
 export const GRACE_MS = 2 * 60_000;
 const BATCH_USERS = 200;
 
+/** More due at once than this, and a device gets one notification listing them instead of one each. */
+const PUSH_EACH = 3;
+
 /**
  * Fires reminders that came due while nobody had LifePilot open, for every
- * user, and emails them to people who've confirmed their address and kept
- * email reminders on. Quiet hours hold the email until they end.
+ * user. They go as push notifications to the devices people turned them on
+ * for, and by email to people who've confirmed their address and kept email
+ * reminders on. Quiet hours hold the email until they end; push skips them
+ * (the reminders wait in the app).
  */
-export async function fireAndEmailDueReminders(now = new Date()) {
+export async function fireAndSendDueReminders(now = new Date()) {
   const cutoff = new Date(now.getTime() - GRACE_MS);
   const owners = await db
     .selectDistinct({ userId: reminders.userId })
@@ -30,29 +36,55 @@ export async function fireAndEmailDueReminders(now = new Date()) {
 
   let fired = 0;
   let emailed = 0;
+  let pushed = 0;
   for (const { userId } of owners) {
     const prefs = await getPreferences(userId);
     const due = await fireDueReminders(userId, prefs.timezone, now);
     fired += due.length;
-    if (!due.length || !prefs.emailReminders) continue;
+    if (!due.length) continue;
 
+    const items = await describe(due, prefs.timezone, now);
+    const quiet = quietUntil(now, prefs.timezone, prefs.quietStart, prefs.quietEnd);
+    if (!quiet) pushed += await pushReminders(userId, items);
+
+    if (!prefs.emailReminders) continue;
     const [u] = await db.select({ email: user.email, emailVerified: user.emailVerified }).from(user).where(eq(user.id, userId));
     if (!u?.emailVerified) continue;
 
-    const items = await describe(due, prefs.timezone, now);
     await enqueueEmail({
       ...reminderEmail({ items, appUrl: appUrl(), settingsUrl: `${appUrl()}/settings#notifications` }),
       to: u.email,
       kind: "reminder",
       userId,
-      notBefore: quietUntil(now, prefs.timezone, prefs.quietStart, prefs.quietEnd) ?? now,
+      notBefore: quiet ?? now,
     });
     emailed++;
   }
-  return { users: owners.length, fired, emailed };
+  return { users: owners.length, fired, emailed, pushed };
 }
 
-async function describe(due: ReminderRow[], tz: string, now: Date): Promise<ReminderLine[]> {
+type Described = ReminderLine & { id: string };
+
+/** One notification per reminder, or a single one listing them when many came due together. Returns how many devices got them. */
+async function pushReminders(userId: string, items: Described[]) {
+  if (items.length > PUSH_EACH) {
+    const { sent } = await sendPush(userId, {
+      title: `${items.length} reminders`,
+      body: items.map((i) => i.title).join(" · "),
+      tag: "reminders",
+      url: "/reminders",
+    });
+    return sent;
+  }
+  let sent = 0;
+  for (const i of items) {
+    const r = await sendPush(userId, { title: i.title, body: i.detail ?? i.late ?? "Reminder", tag: `reminder-${i.id}`, url: "/reminders", reminderId: i.id });
+    sent += r.sent;
+  }
+  return sent;
+}
+
+async function describe(due: ReminderRow[], tz: string, now: Date): Promise<Described[]> {
   const time = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(d);
   const day = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long", day: "numeric", month: "long" }).format(d);
 
@@ -76,7 +108,7 @@ async function describe(due: ReminderRow[], tz: string, now: Date): Promise<Remi
       if (doc) detail = `From your document “${doc.title}”.`;
       const lateMin = (now.getTime() - r.remindAt.getTime()) / 60_000;
       const late = lateMin > 30 ? `Was due ${day(r.remindAt) === day(now) ? "at" : `on ${day(r.remindAt)} at`} ${time(r.remindAt)}.` : null;
-      return { title: r.title, detail, late };
+      return { id: r.id, title: r.title, detail, late };
     });
 }
 

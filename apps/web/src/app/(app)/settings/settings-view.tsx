@@ -25,6 +25,7 @@ import { playSound, SOUND_LABELS } from "@/lib/sounds";
 import { useMounted } from "@/lib/use-mounted";
 import { useAreas, useDeleteArea, useHousehold, usePreferences, useSaveArea, useUpdatePreferences, useWorkerStatus } from "@/lib/queries";
 import { CodeEntry } from "../../(auth)/check-email";
+import { DeviceNotificationsRow } from "./device-notifications";
 import { HouseholdSection, ItemsChoice } from "./household";
 import { Row, Section } from "./settings-ui";
 
@@ -412,8 +413,6 @@ function MoneySection({ prefs }: { prefs: Preferences }) {
 
 function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser }) {
   const update = useUpdatePreferences();
-  const mounted = useMounted();
-  const permission = mounted && typeof Notification !== "undefined" ? Notification.permission : "default";
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const { data: worker } = useWorkerStatus();
@@ -427,7 +426,7 @@ function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser
   }
 
   return (
-    <Section id="notifications" title="Notifications" description="Reminders always appear inside LifePilot, with a sound if you like. Browser notifications reach you while it’s open in another tab; email reaches you when it isn’t. Phone push notifications arrive with the mobile app.">
+    <Section id="notifications" title="Notifications" description="Reminders always appear inside LifePilot, with a sound if you like. Turn on notifications on your phone or computer, or email, to hear about them when LifePilot is closed.">
       {worker && !worker.running ? (
         <p role="status" className="mb-2 rounded-[14px] bg-warn/15 px-4 py-3 text-[13.5px]">
           Email is delayed right now{worker.emailsWaiting ? `: ${worker.emailsWaiting === 1 ? "1 email is" : `${worker.emailsWaiting} emails are`} waiting to go out` : ""}. Nothing is lost; it goes out as soon as sending is back.
@@ -487,19 +486,7 @@ function Notifications({ prefs, user }: { prefs: Preferences; user: SettingsUser
             Play
           </Button>
         </Row>
-        <Row label="Browser notifications" hint={permission === "denied" ? "Blocked in your browser's site settings" : undefined}>
-          <Switch
-            label="Browser notifications"
-            checked={prefs.browserNotifications && permission === "granted"}
-            onCheckedChange={async (v) => {
-              if (v && permission !== "granted") {
-                const p = await Notification.requestPermission();
-                if (p !== "granted") return toast.error("Your browser didn't allow notifications.");
-              }
-              update.mutate({ browserNotifications: v });
-            }}
-          />
-        </Row>
+        <DeviceNotificationsRow prefs={prefs} />
         <Row label="Quiet hours" hint="No notifications, sounds or reminder emails in this window. Emails go out when it ends, and reminders wait for you in the app.">
           <Input type="time" aria-label="Quiet from" className="w-32" defaultValue={prefs.quietStart ?? ""} onBlur={(e) => update.mutate({ quietStart: e.target.value || null })} />
           <span className="text-fg-faint">to</span>

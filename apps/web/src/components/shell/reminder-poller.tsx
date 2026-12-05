@@ -4,7 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { keys, usePreferences } from "@/lib/queries";
+import { notifyHere, showNotification } from "@/lib/push";
+import { keys, usePreferences, usePushSetup } from "@/lib/queries";
 import { playSound, unlockSoundOnFirstTouch } from "@/lib/sounds";
 import type { ReminderDTO } from "@/lib/types";
 
@@ -22,17 +23,20 @@ function inQuietHours(start?: string | null, end?: string | null, now = new Date
  * Delivers reminders while LifePilot is open in any tab: every 30 seconds (and whenever
  * the tab becomes visible) it asks the server to fire what's due, then shows
  * an in-app notice, plays the chosen sound (not in quiet hours) and, if
- * allowed, a browser notification.
+ * allowed, a system notification.
  *
- * Push notifications for when the app is closed need the background worker
- * planned for the mobile release; this component is honest about being the
- * in-app channel only.
+ * Reminders nobody saw here are fired by the server a couple of minutes later
+ * and pushed to the devices that turned notifications on
+ * (server/services/reminder-mail.ts).
  */
 export function ReminderPoller() {
   const qc = useQueryClient();
   const { data: prefs } = usePreferences();
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+  const { data: push } = usePushSetup();
+  const pushConfigured = useRef<boolean | undefined>(undefined);
+  pushConfigured.current = push ? Boolean(push.publicKey) : undefined;
 
   useEffect(() => {
     let stopped = false;
@@ -53,18 +57,14 @@ export function ReminderPoller() {
         cancel: { label: "Snooze 10 min", onClick: () => act(r.id, { action: "snooze", minutes: 10 }) },
       });
       const p = prefsRef.current;
-      if (
-        p?.browserNotifications &&
-        typeof Notification !== "undefined" &&
-        Notification.permission === "granted" &&
-        !inQuietHours(p.quietStart, p.quietEnd)
-      ) {
-        const n = new Notification(r.title, { body: r.notes ?? "LifePilot reminder", tag: r.id, icon: "/icon.svg", silent: quietSound });
-        n.onclick = () => {
-          window.focus();
-          n.close();
-        };
-      }
+      if (!p || inQuietHours(p.quietStart, p.quietEnd)) return;
+      void notifyHere(p.browserNotifications, pushConfigured.current)
+        .then((yes) =>
+          yes
+            ? showNotification(r.title, { body: r.notes ?? "Reminder", tag: `reminder-${r.id}`, silent: quietSound, data: { url: "/reminders", reminderId: r.id } })
+            : undefined,
+        )
+        .catch(() => {});
     };
 
     const poll = async () => {

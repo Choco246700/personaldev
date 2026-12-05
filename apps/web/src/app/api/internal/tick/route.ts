@@ -3,15 +3,16 @@ import { documents, workerStatus } from "@lifepilot/db";
 import { and, lt, or, sql, eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { deliverQueued } from "@/server/email/deliver";
-import { fireAndEmailDueReminders, pruneOutbox } from "@/server/services/reminder-mail";
+import { fireAndSendDueReminders, pruneOutbox } from "@/server/services/reminder-mail";
 
 // Sending a batch of email can take a while on a slow mail server.
 export const maxDuration = 60;
 
 /**
  * The clock for everything that happens while nobody has LifePilot open:
- * fires reminders nobody saw in the app, queues their emails, and sends
- * whatever email is waiting (retries, and emails held for quiet hours).
+ * fires reminders nobody saw in the app, pushes them to the devices that
+ * asked, queues their emails, and sends whatever email is waiting (retries,
+ * and emails held for quiet hours).
  * Called every 30 seconds by the background worker where one runs, and by a
  * scheduled GitHub Actions job (.github/workflows/tick.yml) on hosting
  * without one. Not for browsers; it needs the shared WORKER_SECRET.
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
     return Response.json({ error: { code: "unauthorized", message: "Wrong worker secret." } }, { status: 401 });
   }
-  const result = await fireAndEmailDueReminders();
+  const result = await fireAndSendDueReminders();
   const sent = await deliverQueued();
   // So the app can tell whether reminders are being looked after while it's closed.
   await db

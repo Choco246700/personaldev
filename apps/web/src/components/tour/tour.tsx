@@ -91,7 +91,7 @@ const STEPS: Step[] = [
   {
     targets: ["notifications"],
     title: () => "Nothing slips past",
-    body: () => "When a reminder comes due, it shows up here with a soft sound. With email reminders on, it reaches you even when LifePilot is closed.",
+    body: () => "When a reminder comes due, it shows up here with a soft sound. Turn on notifications for your phone in Settings, and reminders reach you even when LifePilot is closed.",
   },
   {
     targets: ["sky"],
