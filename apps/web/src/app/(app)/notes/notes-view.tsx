@@ -17,7 +17,8 @@ import { AreaOptions } from "@/components/household/area-options";
 import { useAddedBy, useAreas, useDeleteNote, useNotes, usePreferences, useSaveNote } from "@/lib/queries";
 import type { AreaDTO, NoteDTO } from "@/lib/types";
 
-const firstLine = (n: NoteDTO) => n.title || n.body.split("\n").find((l) => l.trim())?.slice(0, 80) || "Empty note";
+/** The list shows a note by its title alone; what's written in it stays in the note. */
+const UNTITLED = "Untitled note";
 
 export function NotesView() {
   const params = useSearchParams();
@@ -35,15 +36,21 @@ export function NotesView() {
 
   const select = (id: string | null) => router.replace((id ? `${pathname}?id=${id}` : pathname) as "/notes");
 
-  const create = () =>
-    save.mutate({ body: { title: "", body: "" } }, { onSuccess: (n) => select(n.id) });
+  // One note per tap: further taps while it's being made do nothing (and show nothing). A ref, because two
+  // quick taps both arrive before React re-renders with the request pending.
+  const creating = useRef(false);
+  const create = () => {
+    if (creating.current) return;
+    creating.current = true;
+    save.mutate({ body: { title: "", body: "" } }, { onSuccess: (n) => select(n.id), onSettled: () => (creating.current = false) });
+  };
 
   return (
     <div className="veil flex h-[calc(100dvh-110px)] min-h-130 overflow-hidden">
       <aside className={cn("flex w-full flex-col border-line md:w-[320px] md:border-r", selectedId && "max-md:hidden")}>
         <div className="flex items-center justify-between px-5 pt-6 pb-3">
           <h1 className="font-display text-[2rem] leading-none tracking-[-0.02em]">{archived ? "Archive" : "Notes"}</h1>
-          <IconButton label="New note" variant="primary" size="sm" className="rounded-full!" onClick={create} loading={save.isPending}>
+          <IconButton label="New note" variant="primary" size="sm" className="rounded-full!" onClick={create}>
             <Plus className="size-4" />
           </IconButton>
         </div>
@@ -68,9 +75,8 @@ export function NotesView() {
                 >
                   <span className="flex items-center gap-1.5">
                     {n.pinned ? <Pin className="size-3 shrink-0 text-sun-deep" fill="currentColor" /> : null}
-                    <span className="truncate text-[15px] font-medium">{firstLine(n)}</span>
+                    <span className={cn("truncate text-[15px]", n.title.trim() ? "font-medium" : "text-fg-muted")}>{n.title.trim() || UNTITLED}</span>
                   </span>
-                  <span className="mt-0.5 line-clamp-2 text-[13px] text-fg-muted">{n.title ? n.body : n.body.split("\n").slice(1).join(" ")}</span>
                   <NoteMeta note={n} area={areas?.find((a) => a.id === n.areaId)} addedBy={addedBy(n.userId)} when={mounted ? formatDistanceToNowStrict(new Date(n.updatedAt), { addSuffix: true }) : " "} />
                 </button>
               </li>

@@ -79,8 +79,15 @@ export function CaptureDialog() {
       let label = "";
       let openId: string | null = null;
       if (kind === "note") {
-        const body = text.replace(/^\s*(note|idea|thought)\s*:\s*/i, "").trim();
-        const { note } = await api<{ note: { id: string } }>("/notes", { body: { title: "", body, tags: result.tags, areaId: areaId || null } });
+        // A captured note is one line: it becomes the title, which is what the notes list shows. Kept as typed
+        // (dates and all), minus the prefix and the #tags, which are saved as tags.
+        const said = text
+          .replace(/^\s*(note|idea|thought)\s*:\s*/i, "")
+          .replace(/(^|\s)#[\p{L}\p{N}_-]+/gu, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        const title = (said.charAt(0).toUpperCase() + said.slice(1)).slice(0, 300);
+        const { note } = await api<{ note: { id: string } }>("/notes", { body: { title, body: "", tags: result.tags, areaId: areaId || null } });
         undo = () => api(`/notes/${note.id}`, { method: "DELETE" });
         label = "Note saved";
       } else if (kind === "event") {
