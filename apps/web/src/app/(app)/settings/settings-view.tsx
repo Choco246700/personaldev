@@ -6,9 +6,9 @@ import { skyAt } from "@lifepilot/core/sky";
 import { coarsePlace } from "@lifepilot/core/sun";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Download, Fingerprint, Laptop, Plus, Smartphone, Trash2, Users } from "lucide-react";
+import { Download, Fingerprint, Laptop, LogOut, Plus, Smartphone, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { LanguagePicker } from "@/components/documents/language-picker";
 import { useSky } from "@/components/sky/sky-provider";
@@ -19,6 +19,7 @@ import { Segmented, Switch } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
+import { signOutHere } from "@/lib/sign-out";
 import { useMounted } from "@/lib/use-mounted";
 import { useAreas, useDeleteArea, useHousehold, usePreferences, useSaveArea, useUpdatePreferences, useWorkerStatus } from "@/lib/queries";
 import { CodeEntry } from "../../(auth)/check-email";
@@ -40,8 +41,60 @@ const SECTIONS = [
 
 type SettingsUser = { name: string; email: string; emailVerified: boolean };
 
+const SECTION_IDS = SECTIONS.map(([id]) => id);
+
+/**
+ * Which section the reader is in: the last one whose heading has passed a
+ * line a third of the way down the screen. At the very bottom the last few
+ * sections can't scroll that far, so there the one picked from the menu
+ * stays lit if it's on screen, and otherwise the last section does.
+ */
+function useActiveSection(ids: readonly string[]) {
+  const [active, setActive] = useState<string>(ids[0]!);
+  const chosen = useRef<string | null>(null);
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = window.innerHeight / 3;
+      let current = ids[0]!;
+      for (const id of ids) {
+        const top = document.getElementById(id)?.getBoundingClientRect().top;
+        if (top !== undefined && top <= line) current = id;
+      }
+      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      if (atBottom) {
+        const picked = chosen.current ? document.getElementById(chosen.current)?.getBoundingClientRect() : undefined;
+        current = picked && picked.top >= 0 && picked.top < window.innerHeight ? chosen.current! : ids[ids.length - 1]!;
+      }
+      setActive(current);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    // Sections fill in as their data loads, which moves everything below them.
+    const grow = new ResizeObserver(schedule);
+    grow.observe(document.body);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      grow.disconnect();
+    };
+  }, [ids]);
+  const choose = (id: string) => {
+    chosen.current = id;
+    setActive(id);
+  };
+  return { active, choose };
+}
+
 export function SettingsView({ user }: { user: SettingsUser }) {
   const { data: prefs } = usePreferences();
+  const { active, choose } = useActiveSection(SECTION_IDS);
   // Arriving from the link in a confirmation email.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -57,7 +110,17 @@ export function SettingsView({ user }: { user: SettingsUser }) {
         <div className="veil sticky top-3 p-3">
           <p className="px-3 pt-2 pb-3 font-display text-2xl">Settings</p>
           {SECTIONS.map(([id, label]) => (
-            <a key={id} href={`#${id}`} className="block rounded-[10px] px-3 py-2 text-[14px] text-fg-muted hover:bg-well hover:text-fg">
+            <a
+              key={id}
+              href={`#${id}`}
+              onClick={() => choose(id)}
+              aria-current={active === id ? "location" : undefined}
+              className={cn(
+                "relative block rounded-[10px] px-3 py-2 text-[14px] transition-colors",
+                active === id ? "bg-well font-medium text-fg" : "text-fg-muted hover:bg-well hover:text-fg",
+              )}
+            >
+              {active === id ? <span aria-hidden className="absolute top-2 bottom-2 left-0 w-[3px] rounded-full bg-accent" /> : null}
               {label}
             </a>
           ))}
@@ -610,7 +673,12 @@ function Security() {
                 <span className="block truncate text-[15px]">{describeAgent(s.userAgent)}{current ? <span className="ml-2 text-xs text-ok">This device</span> : null}</span>
                 <span className="block text-xs text-fg-faint">Last active {format(new Date(s.updatedAt), "d MMM, HH:mm")}{s.ipAddress ? `, ${s.ipAddress}` : ""}</span>
               </span>
-              {!current ? (
+              {current ? (
+                <Button size="sm" variant="secondary" onClick={() => void signOutHere()}>
+                  <LogOut className="size-3.5" />
+                  Sign out
+                </Button>
+              ) : (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -622,7 +690,7 @@ function Security() {
                 >
                   Sign out
                 </Button>
-              ) : null}
+              )}
             </li>
           );
         })}

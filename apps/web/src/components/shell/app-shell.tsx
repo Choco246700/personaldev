@@ -15,7 +15,7 @@ import { TaskSheet } from "@/components/tasks/task-sheet";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Kbd } from "@/components/ui/misc";
-import { authClient } from "@/lib/auth-client";
+import { signOutHere } from "@/lib/sign-out";
 import { cn } from "@/lib/cn";
 import { toast } from "sonner";
 import { useAreas, useHousehold, usePreferences, useReminders, useUpdatePreferences, useWorkerStatus } from "@/lib/queries";
@@ -210,6 +210,15 @@ function Sidebar({ user }: { user: ShellUser }) {
             <span className="block truncate text-[13.5px] font-medium">{user.name}</span>
             <span className="block truncate text-xs text-white/45">{user.email}</span>
           </span>
+          <button
+            type="button"
+            onClick={() => void signOutHere()}
+            aria-label="Sign out"
+            title="Sign out"
+            className="grid size-8 shrink-0 place-items-center rounded-[10px] text-white/50 transition-colors hover:bg-white/[0.08] hover:text-white"
+          >
+            <LogOut className="size-4" strokeWidth={1.8} />
+          </button>
         </div>
       </div>
     </aside>
@@ -305,7 +314,7 @@ function TopBar({ user }: { user: ShellUser }) {
             <MenuItem icon={<NotebookPen />} onSelect={() => router.push("/notes")}>Notes</MenuItem>
             <MenuItem icon={<FileText />} onSelect={() => router.push("/documents")}>Documents</MenuItem>
             <MenuSeparator />
-            <MenuItem icon={<LogOut />} onSelect={() => authClient.signOut().then(() => router.push("/"))}>Sign out</MenuItem>
+            <MenuItem icon={<LogOut />} onSelect={() => void signOutHere()}>Sign out</MenuItem>
           </MenuContent>
         </Menu>
       </div>
