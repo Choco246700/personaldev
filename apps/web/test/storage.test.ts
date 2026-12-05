@@ -83,6 +83,26 @@ describe("S3 answers", () => {
     answer(403, "AccessDenied");
     await expect(store().write("a/b", Buffer.from("x"))).rejects.toThrow("403 AccessDenied");
   });
+
+  it("uploads the bytes themselves, signed, so the size is always known", async () => {
+    const sent: RequestInit[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => (sent.push(init), new Response("", { status: 200 }))));
+    await store().write("a/b", Buffer.from("sealed bytes"));
+    expect(sent).toHaveLength(1);
+    // Not a stream: a stream may go out chunked, with no Content-Length, and S3 answers 411.
+    expect(sent[0]!.body).toBeInstanceOf(Uint8Array);
+    expect(Buffer.from(sent[0]!.body as Uint8Array).toString()).toBe("sealed bytes");
+    const headers = new Headers(sent[0]!.headers);
+    expect(headers.get("authorization")).toMatch(/^AWS4-HMAC-SHA256 /);
+    expect(headers.get("content-md5")).toBeTruthy();
+  });
+
+  it("tries again when the storage server stumbles", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (++calls === 1 ? new Response("", { status: 503 }) : new Response("", { status: 200 }))));
+    await store().write("a/b", Buffer.from("x"));
+    expect(calls).toBe(2);
+  });
 });
 
 describe.skipIf(!endpoint)("S3-compatible storage", () => {

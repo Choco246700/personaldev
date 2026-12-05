@@ -129,7 +129,7 @@ export class S3Store implements BlobStore {
   private readonly bucket: string;
 
   constructor(cfg: S3Config) {
-    this.aws = new AwsClient({ accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, region: cfg.region, service: "s3", retries: 3 });
+    this.aws = new AwsClient({ accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, region: cfg.region, service: "s3" });
     const endpoint = new URL(cfg.endpoint);
     this.base = cfg.pathStyle ? `${endpoint.origin}/${cfg.bucket}` : `${endpoint.protocol}//${cfg.bucket}.${endpoint.host}`;
     this.bucket = cfg.bucket;
@@ -144,17 +144,38 @@ export class S3Store implements BlobStore {
    * reading (`missingOk`). A missing bucket is always an error: otherwise a
    * misnamed bucket would make every upload look stored when it wasn't.
    */
-  private async send(url: string, init: RequestInit & { what: string; missingOk?: boolean }) {
-    const res = await this.aws.fetch(url, init);
+  private async send(url: string, { what, missingOk, ...init }: RequestInit & { what: string; missingOk?: boolean }) {
+    const res = await this.fetchSigned(url, init);
     if (res.ok) return res;
     const body = await res.text();
     const code = body.match(/<Code>([^<]+)<\/Code>/)?.[1];
-    if (res.status === 404 && init.missingOk && code !== "NoSuchBucket") return null;
+    if (res.status === 404 && missingOk && code !== "NoSuchBucket") return null;
     throw new Error(
       code === "NoSuchBucket"
         ? `File storage has no bucket called "${this.bucket}". Check S3_BUCKET and S3_ENDPOINT.`
-        : `File storage refused to ${init.what} (${res.status} ${code ?? res.statusText}).`,
+        : `File storage refused to ${what} (${res.status} ${code ?? res.statusText}).`,
     );
+  }
+
+  /**
+   * Signs the request, then sends the body as the bytes themselves. A signed
+   * Request carries its body as a stream, which some runtimes (Vercel's among
+   * them) send without a Content-Length, and S3 refuses an upload of unknown
+   * size (411 MissingContentLength). Network failures and 5xx answers are
+   * tried again, up to three times, with a growing pause.
+   */
+  private async fetchSigned(url: string, init: RequestInit) {
+    for (let attempt = 0; ; attempt++) {
+      const signed = await this.aws.sign(url, init);
+      try {
+        const res = await fetch(signed.url, { method: signed.method, headers: signed.headers, body: init.body });
+        if (res.status < 500 || attempt >= 3) return res;
+        await res.body?.cancel();
+      } catch (e) {
+        if (attempt >= 3) throw e;
+      }
+      await new Promise((r) => setTimeout(r, 100 * 2 ** attempt + Math.random() * 100));
+    }
   }
 
   async read(key: string) {
