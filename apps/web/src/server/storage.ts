@@ -219,7 +219,8 @@ export function storeFromEnv(env: NodeJS.ProcessEnv = process.env): BlobStore {
     });
   }
   if (driver !== "disk") throw new Error(`STORAGE_DRIVER must be "disk" or "s3", not "${driver}".`);
-  return new DiskStore(path.resolve(env.STORAGE_DIR ?? path.join(process.cwd(), ".data", "documents")));
+  // Where uploaded files live at runtime: data, not code, so the build shouldn't trace or bundle it.
+  return new DiskStore(path.resolve(/*turbopackIgnore: true*/ env.STORAGE_DIR ?? path.join(process.cwd(), ".data", "documents")));
 }
 
 let store: BlobStore | null = null;
