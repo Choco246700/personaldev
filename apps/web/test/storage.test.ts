@@ -8,7 +8,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { AwsClient } from "aws4fetch";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DiskStore, MissingFileError, S3Store, storage, storeFromEnv, unseal, useStore } from "@/server/storage";
 
 process.env.DOCUMENTS_KEY ??= Buffer.alloc(32, 7).toString("base64");
@@ -60,6 +60,31 @@ describe("choosing a store from the environment", () => {
 });
 
 const endpoint = process.env.S3_TEST_ENDPOINT;
+describe("S3 answers", () => {
+  // Backblaze's answers, without a network: a missing file, and a bucket that doesn't exist.
+  const answer = (status: number, code?: string) =>
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(code ? `<Error><Code>${code}</Code></Error>` : "", { status })));
+  const store = () => new S3Store({ endpoint: "https://s3.us-east-005.backblazeb2.com", region: "us-east-005", bucket: "misnamed", accessKeyId: "k", secretAccessKey: "s", pathStyle: true });
+  afterAll(() => vi.unstubAllGlobals());
+
+  it("refuses to pretend a file was stored in a bucket that doesn't exist", async () => {
+    answer(404, "NoSuchBucket");
+    await expect(store().write("a/b", Buffer.from("x"))).rejects.toThrow('no bucket called "misnamed"');
+    await expect(store().read("a/b")).rejects.toThrow('no bucket called "misnamed"');
+    await expect(store().delete(["a/b"])).rejects.toThrow('no bucket called "misnamed"');
+  });
+
+  it("reports a missing file as missing", async () => {
+    answer(404, "NoSuchKey");
+    await expect(store().read("a/b")).rejects.toBeInstanceOf(MissingFileError);
+  });
+
+  it("names the error when the key isn't allowed", async () => {
+    answer(403, "AccessDenied");
+    await expect(store().write("a/b", Buffer.from("x"))).rejects.toThrow("403 AccessDenied");
+  });
+});
+
 describe.skipIf(!endpoint)("S3-compatible storage", () => {
   const bucket = `lp-test-${Date.now()}`;
   const creds = { accessKeyId: "test", secretAccessKey: "test" };

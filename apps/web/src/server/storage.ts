@@ -126,29 +126,40 @@ export class S3Store implements BlobStore {
   readonly kind = "s3";
   private readonly aws: AwsClient;
   private readonly base: string;
+  private readonly bucket: string;
 
   constructor(cfg: S3Config) {
     this.aws = new AwsClient({ accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, region: cfg.region, service: "s3", retries: 3 });
     const endpoint = new URL(cfg.endpoint);
     this.base = cfg.pathStyle ? `${endpoint.origin}/${cfg.bucket}` : `${endpoint.protocol}//${cfg.bucket}.${endpoint.host}`;
+    this.bucket = cfg.bucket;
   }
 
   private url(key = "", query = "") {
     return `${this.base}/${key.split("/").map(encodeURIComponent).join("/")}${query}`;
   }
 
-  private async send(url: string, init: RequestInit & { what: string }) {
+  /**
+   * Any answer other than success is an error, except a missing file when
+   * reading (`missingOk`). A missing bucket is always an error: otherwise a
+   * misnamed bucket would make every upload look stored when it wasn't.
+   */
+  private async send(url: string, init: RequestInit & { what: string; missingOk?: boolean }) {
     const res = await this.aws.fetch(url, init);
-    if (!res.ok && res.status !== 404) {
-      const detail = (await res.text()).match(/<Code>([^<]+)<\/Code>/)?.[1] ?? res.statusText;
-      throw new Error(`File storage refused to ${init.what} (${res.status} ${detail}).`);
-    }
-    return res;
+    if (res.ok) return res;
+    const body = await res.text();
+    const code = body.match(/<Code>([^<]+)<\/Code>/)?.[1];
+    if (res.status === 404 && init.missingOk && code !== "NoSuchBucket") return null;
+    throw new Error(
+      code === "NoSuchBucket"
+        ? `File storage has no bucket called "${this.bucket}". Check S3_BUCKET and S3_ENDPOINT.`
+        : `File storage refused to ${init.what} (${res.status} ${code ?? res.statusText}).`,
+    );
   }
 
   async read(key: string) {
-    const res = await this.send(this.url(key), { method: "GET", what: "read a file" });
-    if (res.status === 404) throw new MissingFileError(key);
+    const res = await this.send(this.url(key), { method: "GET", what: "read a file", missingOk: true });
+    if (!res) throw new MissingFileError(key);
     return Buffer.from(await res.arrayBuffer());
   }
 
@@ -166,7 +177,7 @@ export class S3Store implements BlobStore {
     for (let i = 0; i < keys.length; i += 1000) {
       const batch = keys.slice(i, i + 1000);
       if (batch.length === 1) {
-        await this.send(this.url(batch[0]), { method: "DELETE", what: "delete a file" });
+        await this.send(this.url(batch[0]), { method: "DELETE", what: "delete a file", missingOk: true });
         continue;
       }
       const body = `<?xml version="1.0" encoding="UTF-8"?><Delete><Quiet>true</Quiet>${batch.map((k) => `<Object><Key>${xmlEscape(k)}</Key></Object>`).join("")}</Delete>`;
@@ -176,7 +187,7 @@ export class S3Store implements BlobStore {
         headers: { "Content-Type": "application/xml", "Content-MD5": createHash("md5").update(body).digest("base64") },
         what: "delete files",
       });
-      const failed = (await res.text()).match(/<Error>[\s\S]*?<\/Error>/g);
+      const failed = (await res!.text()).match(/<Error>[\s\S]*?<\/Error>/g);
       if (failed?.length) throw new Error(`File storage couldn't delete ${failed.length} file(s).`);
     }
   }
@@ -187,7 +198,7 @@ export class S3Store implements BlobStore {
       const q = new URLSearchParams({ "list-type": "2", prefix: `${prefix}/`, "max-keys": "1000" });
       if (token) q.set("continuation-token", token);
       const res = await this.send(this.url("", `?${q}`), { method: "GET", what: "list files" });
-      const xml = await res.text();
+      const xml = await res!.text();
       const keys = [...xml.matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => decodeXml(m[1]!));
       if (keys.length) await this.delete(keys);
       token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? decodeXml(xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/)?.[1] ?? "") : undefined;
